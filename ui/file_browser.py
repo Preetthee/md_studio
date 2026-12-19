@@ -11,6 +11,10 @@ from tkinter import filedialog
 
 from config import MEDIA_ICONS, PALETTE
 from core.scanner import scan_directory
+from utils.icons import load_icon
+
+ROW_ICON_SIZE = 18
+FOLDER_ICON_SIZE = 18
 
 
 def format_size(size_bytes: int) -> str:
@@ -48,9 +52,16 @@ class FileBrowser(ctk.CTkFrame):
         row = ctk.CTkFrame(card, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=(12, 4))
 
+        folder_icon = load_icon("explorer", PALETTE["text_muted"], FOLDER_ICON_SIZE)
+        if folder_icon is not None:
+            self.folder_icon = ctk.CTkLabel(row, image=folder_icon, text="")
+            self.folder_icon.pack(side="left", padx=(0, 8))
+        else:
+            self.folder_icon = None
+
         self.folder_label = ctk.CTkLabel(
             row,
-            text="\U0001f4c1  No folder selected",
+            text="No folder selected",
             text_color=PALETTE["text_muted"],
             anchor="w",
             font=("Segoe UI", 12),
@@ -129,7 +140,7 @@ class FileBrowser(ctk.CTkFrame):
         self._clear_rows()
 
         self.folder_label.configure(
-            text=f"\U0001f4c1  {self.current_folder}",
+            text=str(self.current_folder),
             text_color=PALETTE["text"],
         )
 
@@ -156,11 +167,22 @@ class FileBrowser(ctk.CTkFrame):
         row = ctk.CTkFrame(self.list_frame, fg_color="transparent", corner_radius=8)
         row.pack(fill="x", pady=1)
 
-        icon = ctk.CTkLabel(
-            row, text=MEDIA_ICONS.get(info.kind, MEDIA_ICONS["other"]),
-            font=("Segoe UI", 13), width=24,
+        icon_widget = None
+        icon = load_icon(
+            info.kind if info.kind in ("image", "video") else "file",
+            PALETTE["accent"],
+            ROW_ICON_SIZE,
         )
-        icon.pack(side="left", padx=(8, 6), pady=7)
+        if icon is not None:
+            icon_widget = ctk.CTkLabel(row, image=icon, text="")
+            icon_widget.pack(side="left", padx=(8, 8), pady=6)
+        else:
+            # Fallback: emoji glyph keeps rows readable without assets.
+            icon_widget = ctk.CTkLabel(
+                row, text=MEDIA_ICONS.get(info.kind, MEDIA_ICONS["other"]),
+                font=("Segoe UI", 13), width=24,
+            )
+            icon_widget.pack(side="left", padx=(8, 6), pady=7)
 
         name = ctk.CTkLabel(
             row, text=info.name, anchor="w", text_color=PALETTE["text"],
@@ -175,7 +197,7 @@ class FileBrowser(ctk.CTkFrame):
         size.pack(side="right", padx=(6, 12))
 
         # Children swallow clicks, so bind the click on every widget in the row.
-        for widget in (row, icon, name, size):
+        for widget in (row, icon_widget, name, size):
             widget.bind("<Button-1>", lambda _event, f=info: self._select(f))
 
         self._rows[info.path] = row

@@ -1,10 +1,32 @@
 """Central configuration for MetaStudio.
 
-Single source of truth for colors, navigation, and supported media types.
-UI code must source these from this module instead of hardcoding them.
+Single source of truth for colors, navigation, icons, and supported media
+types. UI code must source these from this module instead of hardcoding them.
 """
 
+from pathlib import Path
+
 APP_NAME = "MetaStudio"
+
+# --- Icon assets -----------------------------------------------------------
+# Bundled PNGs converted from the owner's SVG pack by scripts/convert_icons.py.
+ASSETS_DIR = Path(__file__).resolve().parent / "assets" / "icons"
+
+ICON_FILES = {
+    "logo": "logo.png",
+    "dashboard": "dashboard.png",
+    "explorer": "explorer.png",
+    "viewer": "viewer.png",
+    "editor": "editor.png",
+    "monitor": "monitor.png",
+    "history": "history.png",
+    "settings": "settings.png",
+    "image": "image.png",
+    "video": "video.png",
+    "file": "file.png",
+}
+
+ICONS = {name: str(ASSETS_DIR / filename) for name, filename in ICON_FILES.items()}
 
 # --- Color palette (matches the approved mockup) --------------------------
 PALETTE = {

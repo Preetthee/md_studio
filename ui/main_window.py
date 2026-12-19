@@ -22,6 +22,7 @@ from core.exiftool import ExifTool
 from ui.file_browser import FileBrowser
 from ui.metadata_panel import MetadataPanel
 from ui.sidebar import Sidebar
+from utils.icons import load_icon
 
 
 class MainWindow(ctk.CTk):
@@ -60,17 +61,22 @@ class MainWindow(ctk.CTk):
         self.header = ctk.CTkFrame(self, fg_color=PALETTE["bg"], corner_radius=0)
         self.header.pack(fill="x", side="top")
 
-        logo = ctk.CTkLabel(
-            self.header,
-            text="\u25a6",
-            fg_color=PALETTE["accent"],
-            text_color="white",
-            corner_radius=6,
-            width=30,
-            height=30,
-            font=("Segoe UI", 14, "bold"),
-        )
-        logo.pack(side="left", padx=(16, 8), pady=10)
+        logo_image = load_icon("logo", PALETTE["accent"], 30)
+        if logo_image is not None:
+            self.logo_label = ctk.CTkLabel(self.header, image=logo_image, text="")
+        else:
+            # Fallback: blue rounded square with a glyph, as before.
+            self.logo_label = ctk.CTkLabel(
+                self.header,
+                text="\u25a6",
+                fg_color=PALETTE["accent"],
+                text_color="white",
+                corner_radius=6,
+                width=30,
+                height=30,
+                font=("Segoe UI", 14, "bold"),
+            )
+        self.logo_label.pack(side="left", padx=(16, 8), pady=10)
 
         title = ctk.CTkLabel(
             self.header,
