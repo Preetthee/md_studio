@@ -22,9 +22,10 @@ EMBEDDED_ORDER = ("MediaCreateDate", "DateTimeOriginal", "CreateDate", "ModifyDa
 class MetadataPanel(ctk.CTkFrame):
     """Side-by-side view of filesystem and embedded timestamps."""
 
-    def __init__(self, master, exiftool):
+    def __init__(self, master, exiftool, compact: bool = False):
         super().__init__(master, fg_color="transparent")
         self.exiftool = exiftool
+        self.compact = compact
 
         self.update_queue = queue.Queue()
         self.current_file = None
@@ -38,6 +39,9 @@ class MetadataPanel(ctk.CTkFrame):
     # --- construction -------------------------------------------------------
 
     def _build(self):
+        row_pady = 0 if self.compact else 1
+        group_pady = (8, 1) if self.compact else (12, 2)
+
         card = ctk.CTkFrame(self, fg_color=PALETTE["card"], corner_radius=10)
         card.pack(fill="both", expand=True)
 
@@ -56,32 +60,34 @@ class MetadataPanel(ctk.CTkFrame):
         )
         self.badge_label.pack(side="right")
 
-        self._add_group_label(card, "FILESYSTEM")
-        self._add_row(card, "file_name", "File name")
-        self._add_row(card, "file_size", "File size")
-        self._add_row(card, "file_modified", "File Modified")
+        self._add_group_label(card, "FILESYSTEM", group_pady)
+        self._add_row(card, "file_name", "File name", row_pady)
+        self._add_row(card, "file_size", "File size", row_pady)
+        self._add_row(card, "file_modified", "File Modified", row_pady)
 
-        self._add_group_label(card, "EMBEDDED METADATA")
+        self._add_group_label(card, "EMBEDDED METADATA", group_pady)
         for field in EMBEDDED_ORDER:
-            self._add_row(card, field, field)
+            self._add_row(card, field, field, row_pady)
 
-        self.hint_label = ctk.CTkLabel(
-            card,
-            text="Select a file in File Explorer to inspect its metadata.",
-            text_color=PALETTE["text_muted"],
-        )
-        self.hint_label.pack(pady=(4, 14))
+        self.hint_label = None
+        if not self.compact:
+            self.hint_label = ctk.CTkLabel(
+                card,
+                text="Select a file in File Explorer to inspect its metadata.",
+                text_color=PALETTE["text_muted"],
+            )
+            self.hint_label.pack(pady=(4, 14))
 
-    def _add_group_label(self, parent, text):
+    def _add_group_label(self, parent, text, pady):
         label = ctk.CTkLabel(
             parent, text=text, text_color=PALETTE["text_muted"],
             font=("Segoe UI", 10, "bold"), anchor="w",
         )
-        label.pack(fill="x", padx=16, pady=(12, 2))
+        label.pack(fill="x", padx=16, pady=pady)
 
-    def _add_row(self, parent, key, label_text):
+    def _add_row(self, parent, key, label_text, row_pady):
         row = ctk.CTkFrame(parent, fg_color="transparent", corner_radius=6)
-        row.pack(fill="x", padx=10, pady=1)
+        row.pack(fill="x", padx=10, pady=row_pady)
 
         name = ctk.CTkLabel(
             row, text=label_text, text_color=PALETTE["text_muted"],
@@ -105,7 +111,8 @@ class MetadataPanel(ctk.CTkFrame):
         self.current_file = file_info
         self.title_label.configure(text=file_info.name)
         self.badge_label.configure(text="Selected file")
-        self.hint_label.pack_forget()
+        if self.hint_label is not None:
+            self.hint_label.pack_forget()
 
         self._set_value("file_name", file_info.name)
         self._set_value("file_size", format_size(file_info.size_bytes))
@@ -135,7 +142,8 @@ class MetadataPanel(ctk.CTkFrame):
         self.badge_label.configure(text="No file selected")
         for key in self.value_labels:
             self._set_value(key, "\u2014")
-        self.hint_label.pack(pady=(4, 14))
+        if self.hint_label is not None:
+            self.hint_label.pack(pady=(4, 14))
 
     # --- worker and queue ------------------------------------------------------
 

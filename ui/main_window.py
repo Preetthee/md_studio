@@ -152,6 +152,8 @@ class MainWindow(ctk.CTk):
         self.pages: dict[str, ctk.CTkFrame] = {}
         self.file_browser = None
         self.metadata_panel = None
+        self._explorer_body = None
+        self._viewer_body = None
 
         keys = [key for key, _ in NAV_ITEMS] + ["settings"]
         for key in keys:
@@ -185,9 +187,9 @@ class MainWindow(ctk.CTk):
                     on_files_changed=self._on_files_changed,
                 )
                 self.file_browser.pack(fill="both", expand=True)
+                self._explorer_body = body
             elif key == "viewer":
-                self.metadata_panel = MetadataPanel(body, self.exiftool)
-                self.metadata_panel.pack(fill="both", expand=True)
+                self._viewer_body = body
             else:
                 placeholder = ctk.CTkLabel(
                     body,
@@ -196,6 +198,11 @@ class MainWindow(ctk.CTk):
                 )
                 placeholder.pack(pady=40)
 
+        # One shared metadata panel, placed by _place_metadata_panel:
+        # compact under the file list on the Explorer page, or full-page
+        # on the Metadata Viewer page.
+        self.metadata_panel = MetadataPanel(self, self.exiftool, compact=True)
+
     # --- navigation and status --------------------------------------------------
 
     def show_page(self, key):
@@ -203,6 +210,15 @@ class MainWindow(ctk.CTk):
             page.pack_forget()
         self.pages[key].pack(fill="both", expand=True)
         self.sidebar._select(key)
+        self._place_metadata_panel(key)
+
+    def _place_metadata_panel(self, key):
+        """Pack the shared metadata panel into whichever page needs it."""
+        self.metadata_panel.pack_forget()
+        if key == "explorer":
+            self.metadata_panel.pack(fill="x", pady=(12, 0), in_=self._explorer_body)
+        elif key == "viewer":
+            self.metadata_panel.pack(fill="both", expand=True, in_=self._viewer_body)
 
     def show_status(self, message, color=None):
         """Update the bottom-bar status text."""
