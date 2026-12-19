@@ -286,8 +286,9 @@ class MainWindow(ctk.CTk):
         try:
             result = self.update_queue.get_nowait()
         except queue.Empty:
-            # Nothing ready yet; check again shortly.
-            self.after(150, self._poll_update_queue)
+            # Nothing ready yet; check again shortly (unless closing down).
+            if self.winfo_exists():
+                self.after(150, self._poll_update_queue)
             return
 
         self.update_button.configure(state="normal", text="\u2191")

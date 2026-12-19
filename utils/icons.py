@@ -10,7 +10,6 @@ from functools import lru_cache
 from pathlib import Path
 
 import customtkinter as ctk
-from PIL import Image
 
 from config import ICONS
 
@@ -20,10 +19,16 @@ def load_icon(name: str, color: str, size: int):
     """Return a CTkImage for `name` tinted to `color`, or None if missing.
 
     Callers should fall back to a text glyph when None is returned, so a
-    missing asset degrades gracefully instead of crashing the UI.
+    missing asset degrades gracefully instead of crashing the UI. Returns
+    None when Pillow is not installed, for the same reason.
     """
     path = ICONS.get(name)
     if not path or not Path(path).exists():
+        return None
+
+    try:
+        from PIL import Image
+    except ImportError:
         return None
 
     base = Image.open(path).convert("RGBA")

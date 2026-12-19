@@ -159,7 +159,9 @@ class MetadataPanel(ctk.CTkFrame):
         try:
             path, comparison = self.update_queue.get_nowait()
         except queue.Empty:
-            self.after(120, self._poll_queue)
+            # Nothing ready yet; check again shortly (unless closing down).
+            if self.winfo_exists():
+                self.after(120, self._poll_queue)
             return
 
         if self.current_file is not None and path == self.current_file.path:
