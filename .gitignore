@@ -8,3 +8,11 @@ __pycache__/
 # Runtime logs
 logs/*.log
 logs/history.json
+
+# Persistent user settings
+settings.json
+
+# PyInstaller build output
+build/
+dist/
+*.spec

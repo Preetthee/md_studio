@@ -2,15 +2,47 @@
 
 Single source of truth for colors, navigation, icons, and supported media
 types. UI code must source these from this module instead of hardcoding them.
+
+Themes: PALETTE is one shared dict that apply_theme() mutates in place, so
+every module holding a reference sees the change; widgets pick up the new
+colors when the UI is rebuilt (MainWindow._rebuild_ui).
+
+Packaging: APP_DIR is the directory holding bundled resources (assets,
+tools) and DATA_DIR is where user data (settings, logs) lives. Both point
+at the project root in development and at the executable location when
+frozen by PyInstaller.
 """
 
+import sys
 from pathlib import Path
 
 APP_NAME = "MetaStudio"
 
+
+def _project_root() -> Path:
+    return Path(__file__).resolve().parent
+
+
+def _resource_dir() -> Path:
+    """Directory containing bundled assets/tools (PyInstaller-aware)."""
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", _project_root()))
+    return _project_root()
+
+
+def _data_dir() -> Path:
+    """Directory for user-writable data: settings.json and logs/."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return _project_root()
+
+
+APP_DIR = _resource_dir()
+DATA_DIR = _data_dir()
+
 # --- Icon assets -----------------------------------------------------------
 # Bundled PNGs converted from the owner's SVG pack by scripts/convert_icons.py.
-ASSETS_DIR = Path(__file__).resolve().parent / "assets" / "icons"
+ASSETS_DIR = APP_DIR / "assets" / "icons"
 
 ICON_FILES = {
     "logo": "logo.png",
@@ -28,8 +60,10 @@ ICON_FILES = {
 
 ICONS = {name: str(ASSETS_DIR / filename) for name, filename in ICON_FILES.items()}
 
-# --- Color palette (matches the approved mockup) --------------------------
-PALETTE = {
+# --- Color palette ---------------------------------------------------------
+# Dark theme matches the approved mockup; the light theme mirrors the same
+# semantic roles with adjusted contrast. Keys are identical in both.
+DARK_PALETTE = {
     "bg": "#0e1420",           # window background
     "sidebar": "#131a28",      # sidebar background
     "card": "#1a2333",         # panel/card background
@@ -42,6 +76,36 @@ PALETTE = {
     "red": "#f87171",
     "warn_bg": "#3a3116",      # row highlight for timestamp mismatches
 }
+
+LIGHT_PALETTE = {
+    "bg": "#f2f5f9",
+    "sidebar": "#e4e9f1",
+    "card": "#ffffff",
+    "border": "#cbd5e1",
+    "accent": "#2563eb",
+    "text": "#1a2333",
+    "text_muted": "#5a6678",
+    "green": "#16a34a",
+    "yellow": "#b45309",
+    "red": "#dc2626",
+    "warn_bg": "#fdf3d0",
+}
+
+PALETTES = {"dark": DARK_PALETTE, "light": LIGHT_PALETTE}
+
+# The live palette. Modules import this name and read keys from it; the dict
+# object identity is preserved across apply_theme() so those references stay
+# valid (widgets must be rebuilt to pick up new colors).
+PALETTE = dict(DARK_PALETTE)
+
+
+def apply_theme(name: str) -> None:
+    """Switch the live palette in place. Unknown names keep the current one."""
+    palette = PALETTES.get(name)
+    if palette is None:
+        return
+    PALETTE.clear()
+    PALETTE.update(palette)
 
 # --- Navigation ------------------------------------------------------------
 # (key, label) pairs shown in the sidebar, in display order.

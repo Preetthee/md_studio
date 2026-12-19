@@ -31,10 +31,12 @@ def format_size(size_bytes: int) -> str:
 class FileBrowser(ctk.CTkFrame):
     """Folder card, recursive-scan toggle, and a selectable file list."""
 
-    def __init__(self, master, on_file_selected=None, on_files_changed=None):
+    def __init__(self, master, on_file_selected=None, on_files_changed=None,
+                 recursive_default: bool = False):
         super().__init__(master, fg_color="transparent")
         self.on_file_selected = on_file_selected
         self.on_files_changed = on_files_changed
+        self.recursive_default = recursive_default
 
         self.current_folder: "Path | None" = None
         self.selected_file = None
@@ -82,7 +84,7 @@ class FileBrowser(ctk.CTkFrame):
         )
         browse_button.pack(side="right")
 
-        self.recursive_var = ctk.BooleanVar(value=False)
+        self.recursive_var = ctk.BooleanVar(value=self.recursive_default)
         self.recursive_check = ctk.CTkCheckBox(
             card,
             text="Include subfolders",

@@ -1,0 +1,48 @@
+"""Persistent application settings (Phase 8).
+
+Settings live in settings.json next to the app (DATA_DIR from config). The
+store always merges loaded values over DEFAULTS, so a missing or corrupt
+file simply yields defaults instead of an error. No UI imports.
+"""
+
+import json
+
+from config import DATA_DIR
+
+SETTINGS_PATH = DATA_DIR / "settings.json"
+
+DEFAULTS = {
+    "appearance": "dark",        # "dark" or "light"
+    "recursive_scan": False,     # default for the Explorer recursive toggle
+}
+
+
+def load_settings() -> dict:
+    """Return merged settings; defaults win over anything invalid."""
+    settings = dict(DEFAULTS)
+    try:
+        data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            for key in DEFAULTS:
+                value = data.get(key)
+                if key == "appearance" and value in ("dark", "light"):
+                    settings[key] = value
+                elif key == "recursive_scan" and isinstance(value, bool):
+                    settings[key] = value
+    except (OSError, json.JSONDecodeError):
+        pass
+    return settings
+
+
+def save_settings(settings: dict) -> dict:
+    """Persist known keys over the current defaults. Returns the stored set."""
+    current = load_settings()
+    for key in DEFAULTS:
+        if key in settings:
+            current[key] = settings[key]
+    try:
+        SETTINGS_PATH.write_text(json.dumps(current, indent=2), encoding="utf-8")
+    except OSError:
+        # Unwritable location: keep running with in-memory values.
+        pass
+    return current

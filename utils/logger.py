@@ -17,13 +17,29 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-LOG_DIR = PROJECT_ROOT / "logs"
+from config import DATA_DIR
+
+LOG_DIR = DATA_DIR / "logs"
 LOG_PATH = LOG_DIR / "metastudio.log"
 HISTORY_PATH = LOG_DIR / "history.json"
 MAX_JOBS = 100
 
 logger = logging.getLogger("metastudio")
+
+
+def info(message, *args):
+    """Module-level convenience: log at INFO."""
+    logger.info(message, *args)
+
+
+def error(message, *args):
+    """Module-level convenience: log at ERROR."""
+    logger.error(message, *args)
+
+
+def warning(message, *args):
+    """Module-level convenience: log at WARNING."""
+    logger.warning(message, *args)
 
 
 def setup_logging() -> logging.Logger:

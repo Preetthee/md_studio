@@ -7,6 +7,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from config import APP_DIR
+
 LATEST_VERSION_URL = "https://exiftool.org/"
 
 
@@ -25,9 +27,8 @@ class ExecResult:
 
 class ExifTool:
     def __init__(self):
-        project_root = Path(__file__).resolve().parent.parent
-
-        local_exiftool = project_root / "tools" / "exiftool.exe"
+        # Bundled copy first (works when frozen by PyInstaller), then PATH.
+        local_exiftool = APP_DIR / "tools" / "exiftool.exe"
 
         self.executable = None
 

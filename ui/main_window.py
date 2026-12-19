@@ -17,6 +17,7 @@ from config import (
     PALETTE,
     PAGE_SUBTITLES,
     PAGE_TITLES,
+    apply_theme,
 )
 from core.exiftool import ExifTool
 from ui.editor_panel import EditorPanel
@@ -24,15 +25,23 @@ from ui.file_browser import FileBrowser
 from ui.history_panel import HistoryPanel
 from ui.metadata_panel import MetadataPanel
 from ui.monitor_panel import MonitorPanel
+from ui.settings_panel import SettingsPanel
 from ui.sidebar import Sidebar
 from utils import logger
-from utils.icons import load_icon
+from utils.icons import bind_tk, clear_icon_cache, load_icon, unbind_tk
+from utils.settings import load_settings
 
 
 class MainWindow(ctk.CTk):
 
     def __init__(self):
         super().__init__()
+
+        # Icon photos must target this interpreter, not tkinter's default
+        # root (which may belong to an earlier window). Stale cached CTkImages
+        # from a previous window would not survive either.
+        bind_tk(self)
+        clear_icon_cache()
 
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
@@ -49,8 +58,24 @@ class MainWindow(ctk.CTk):
 
         self.selected_file = None
 
+        # Persistent preferences drive the initial theme and scan default.
+        self.settings = load_settings()
+        apply_theme(self.settings["appearance"])
+
+        # Route unexpected callback errors to the log and status bar.
+        self.report_callback_exception = self._on_callback_error
+
         self.create_layout()
+        self.bind_shortcuts()
         self.check_exiftool()
+
+    def destroy(self):
+        """Destroy the window and release the icon interpreter binding.
+
+        Icons built after this would otherwise target a dead interpreter.
+        """
+        unbind_tk(self)
+        super().destroy()
 
     # --- layout ---------------------------------------------------------------
 
@@ -165,6 +190,7 @@ class MainWindow(ctk.CTk):
         self.editor_panel = None
         self.monitor_panel = None
         self.history_panel = None
+        self.settings_panel = None
         self._explorer_body = None
         self._viewer_body = None
 
@@ -198,6 +224,7 @@ class MainWindow(ctk.CTk):
                     body,
                     on_file_selected=self._on_file_selected,
                     on_files_changed=self._on_files_changed,
+                    recursive_default=bool(self.settings.get("recursive_scan", False)),
                 )
                 self.file_browser.pack(fill="both", expand=True)
                 self._explorer_body = body
@@ -218,6 +245,11 @@ class MainWindow(ctk.CTk):
             elif key == "history":
                 self.history_panel = HistoryPanel(body)
                 self.history_panel.pack(fill="both", expand=True)
+            elif key == "settings":
+                self.settings_panel = SettingsPanel(
+                    body, on_theme_change=self._rebuild_ui
+                )
+                self.settings_panel.pack(fill="both", expand=True)
             else:
                 placeholder = ctk.CTkLabel(
                     body,
@@ -232,6 +264,57 @@ class MainWindow(ctk.CTk):
         self.metadata_panel = MetadataPanel(self, self.exiftool, compact=True)
 
     # --- navigation and status --------------------------------------------------
+
+    def bind_shortcuts(self):
+        """Ctrl+1..N switch pages; Ctrl+R triggers an update check."""
+        for index, (key, _label) in enumerate(NAV_ITEMS, start=1):
+            self.bind(f"<Control-{index}>", lambda _event, k=key: self.show_page(k))
+        # Settings is pinned as the last sidebar button; reach it with Ctrl+7.
+        self.bind("<Control-7>", lambda _event: self.show_page("settings"))
+        self.bind("<Control-Key-r>", lambda _event: self.check_for_updates())
+
+    def _rebuild_ui(self):
+        """Destroy every widget and rebuild with the current palette.
+
+        Used after a theme switch: widget colors are captured at build time,
+        so rebuilding is the reliable way to apply a new palette. The ExifTool
+        instance and saved settings survive; transient state (selection,
+        in-flight panels) is reset.
+        """
+        for child in self.winfo_children():
+            child.destroy()
+
+        clear_icon_cache()
+        self.update_queue = queue.Queue()
+        self.selected_file = None
+        self.file_browser = None
+        self.metadata_panel = None
+        self.editor_panel = None
+        self.monitor_panel = None
+        self.history_panel = None
+        self.settings_panel = None
+        self._explorer_body = None
+        self._viewer_body = None
+
+        self.settings = load_settings()
+        apply_theme(self.settings["appearance"])
+
+        self.create_layout()
+        self.check_exiftool()
+
+    def _on_callback_error(self, exc_type, exc_value, exc_tb):
+        """Global handler: log the traceback, surface a short status message."""
+        import traceback
+
+        logger.error(
+            "Unhandled UI error: %s\n%s",
+            exc_value,
+            "".join(traceback.format_exception(exc_type, exc_value, exc_tb)),
+        )
+        try:
+            self.show_status(f"Error: {exc_value}", PALETTE["red"])
+        except Exception:
+            pass  # window may be tearing down; never raise from here
 
     def show_page(self, key):
         for page in self.pages.values():

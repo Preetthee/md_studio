@@ -20,7 +20,30 @@
 | 5 — Metadata editor | M5 | `core/processor.py`, `ui/editor_panel.py`, `ui/main_window.py` | **Implemented** |
 | 6 — Processing engine | M6 | `core/processor.py`, `ui/monitor_panel.py`, `ui/file_browser.py`, `ui/main_window.py` | **Implemented** |
 | 7 — Verification and history | M7 | `core/verifier.py`, `utils/logger.py`, `ui/history_panel.py`, `core/processor.py`, `ui/monitor_panel.py`, `ui/main_window.py`, `main.py` | **Implemented** |
-| 8 — Polish | M8 | — | Detailed later |
+| 8 — Polish | M8 | `config.py`, `utils/settings.py`, `utils/icons.py`, `ui/settings_panel.py`, `ui/main_window.py`, `ui/file_browser.py`, `core/exiftool.py`, `utils/logger.py`, `scripts/build_exe.ps1` | **Implemented** |
+
+Phase 8 notes (implemented, verified):
+- `config.py`: dual palettes (`DARK_PALETTE`/`LIGHT_PALETTE`) with
+  `apply_theme()` mutating the shared `PALETTE` dict in place; PyInstaller-
+  aware `APP_DIR` (bundled resources) and `DATA_DIR` (user data next to the
+  exe when frozen).
+- `utils/settings.py`: persistent `settings.json` (appearance theme,
+  recursive-scan default); corrupt/missing files fall back to defaults.
+- `ui/settings_panel.py`: Settings page with theme dropdown and recursive
+  default checkbox; changes save immediately and apply live.
+- Theme switching rebuilds the whole UI (`MainWindow._rebuild_ui`) so every
+  widget picks up the new palette; icon cache is interpreter-aware
+  (`utils/icons.py`: `bind_tk`/`unbind_tk`, `_BoundCTkImage`) fixing
+  "image ... does not exist" across windows/rebuilds.
+- Keyboard shortcuts: Ctrl+1..N switch pages, Ctrl+R checks for updates.
+- Global error hook: `report_callback_exception` logs full tracebacks to
+  `logs/metastudio.log` and shows a short message in the status bar.
+- `scripts/build_exe.ps1`: PyInstaller onedir build bundling `assets/` and
+  `tools/`; verified — `dist\MetaStudio\MetaStudio.exe` launches and writes
+  its log next to the exe.
+- Verified: settings persistence + corrupt-file recovery, palette switching,
+  theme switch rebuild, settings survive restart, keyboard shortcuts, error
+  hook, frozen exe launch — zero callback errors.
 
 Phase 7 notes (implemented, verified):
 - `core/verifier.py`: `verify_file` re-reads after write and compares each
