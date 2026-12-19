@@ -1,15 +1,25 @@
-"""Build and validate metadata modification plans (Milestone 5).
+"""Build and validate metadata modification plans; execute batches (M5 + M6).
 
-Pure logic only — no UI imports. A plan describes old -> new values for
-each destination tag *without touching the file*; execution of plans
-arrives with the batch engine (Milestone 6).
+Pure logic only — no UI imports. Plans describe old -> new values for each
+destination tag *without touching the file*; BatchProcessor applies them on
+a worker thread and reports progress through a queue.Queue so the UI stays
+responsive. Pause and cancel are only honoured at file boundaries, so a
+cancelled run never leaves a file mid-write.
 """
 
+import queue
+import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from core.metadata import TIMESTAMP_FIELDS, get_timestamp_fields, read_metadata
+
+# Per-file outcome statuses.
+COMPLETED = "completed"
+FAILED = "failed"
+SKIPPED = "skipped"
 
 # Source option representing the filesystem timestamp instead of an
 # embedded tag. ExifTool accepts "-FileModifyDate<Tag" natively.
@@ -37,7 +47,41 @@ class PlannedChange:
 
     @property
     def changes_value(self) -> bool:
-        return self.old_value != self.new_value
+        return not _values_equivalent(self.old_value, self.new_value)
+
+
+_DATE_FORMATS = ("%Y:%m:%d %H:%M:%S%z", "%Y:%m:%d %H:%M:%S")
+
+
+def _parse_date(value: str):
+    """Parse an exiftool-style date string, or None."""
+    for fmt in _DATE_FORMATS:
+        try:
+            return datetime.strptime(value, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def _values_equivalent(old: "str | None", new: "str | None") -> bool:
+    """True when old and new denote the same instant (or same wall clock).
+
+    ExifTool rounds sub-second timestamps while filesystem stat truncates
+    them, so two representations of the same moment can differ by a second.
+    Date-like values are compared as instants with 1s tolerance; anything
+    unparseable falls back to string equality.
+    """
+    if old == new:
+        return True
+    if old is None or new is None:
+        return False
+    old_dt = _parse_date(old)
+    new_dt = _parse_date(new)
+    if old_dt is None or new_dt is None:
+        return False
+    old_naive = old_dt.replace(tzinfo=None)
+    new_naive = new_dt.replace(tzinfo=None)
+    return abs((old_naive - new_naive).total_seconds()) <= 1
 
 
 @dataclass
@@ -57,12 +101,19 @@ class FilePlan:
 def build_exiftool_args(source_tag: str, destinations, path) -> list[str]:
     """Build the exiftool arguments that would apply this plan.
 
-    Example: ["-FileModifyDate<DateTimeOriginal", "-overwrite_original",
-    "C:/media/clip.mp4"]. Used by the dry-run display now and by the
-    batch engine (M6) later.
+    ExifTool copy syntax is ``-DESTINATION<SOURCE``: the tag on the left
+    receives the value of the tag on the right. So copying the filesystem
+    timestamp into CreateDate is ``-CreateDate<FileModifyDate``.
+
+    Example: ["-DateTimeOriginal<FileModifyDate", "-overwrite_original",
+    "C:/media/clip.mp4"]. Used by the dry-run display and the batch engine.
     """
-    args = [f"-{_exiftool_tag(source_tag)}<{dest}" for dest in destinations]
-    args += ["-overwrite_original", str(path)]
+    src = _exiftool_tag(source_tag)
+    args = [f"-{dest}<{src}" for dest in destinations]
+    # -overwrite_original: no _original backup files.
+    # -P: preserve the file modification time, so processing never drifts
+    # the very timestamp we are copying from (and repeat runs are no-ops).
+    args += ["-overwrite_original", "-P", str(path)]
     return args
 
 
@@ -111,3 +162,157 @@ def execute_dry_run(exiftool, file_info, source_tag: str, destinations) -> FileP
     """
     timestamps = get_timestamp_fields(read_metadata(exiftool, file_info.path))
     return build_plan(file_info, timestamps, source_tag, destinations)
+
+
+# --- batch execution (Milestone 6) ------------------------------------------
+
+
+@dataclass(frozen=True)
+class FileResult:
+    """Outcome of processing one file inside a batch."""
+
+    path: Path
+    name: str
+    status: str  # COMPLETED, FAILED, or SKIPPED
+    message: str
+
+
+@dataclass
+class BatchJob:
+    """Everything needed to process a batch of files."""
+
+    files: list
+    source_tag: str
+    destinations: list[str]
+
+    def __post_init__(self):
+        if not self.destinations:
+            raise ValueError("A batch needs at least one destination tag.")
+
+
+class BatchProcessor:
+    """Run a BatchJob on a worker thread and report progress via a queue.
+
+    All control happens at file boundaries: pause stops *between* files,
+    cancel stops before the next file starts, so ExifTool is never
+    interrupted mid-write and no file is left in an unknown state.
+
+    Events placed on `events` (dicts, safe for queue transport):
+        {"kind": "start", "total": int, "source_tag": str, "destinations": [...]}
+        {"kind": "current", "index": int, "name": str}
+        {"kind": "file", "index": int, "result": FileResult}
+        {"kind": "finished", "summary": dict}
+    """
+
+    def __init__(
+        self,
+        exiftool,
+        job: BatchJob,
+        events: "queue.Queue",
+        pause_event: "threading.Event | None" = None,
+        cancel_event: "threading.Event | None" = None,
+        file_timeout: int = 120,
+    ):
+        self.exiftool = exiftool
+        self.job = job
+        self.events = events
+        self.pause_event = pause_event or threading.Event()
+        self.cancel_event = cancel_event or threading.Event()
+        self.file_timeout = file_timeout
+
+    # --- controls -------------------------------------------------------------
+
+    def pause(self):
+        """Finish the current file, then wait at the next file boundary."""
+        self.pause_event.set()
+
+    def resume(self):
+        self.pause_event.clear()
+
+    def cancel(self):
+        """Stop before the next file; the in-flight file still completes."""
+        self.cancel_event.set()
+
+    # --- execution --------------------------------------------------------------
+
+    def process_file(self, file_info) -> FileResult:
+        """Apply the plan to one file. Never raises; outcome is a FileResult."""
+
+        def result(status, message):
+            return FileResult(path=file_info.path, name=file_info.name,
+                              status=status, message=message)
+
+        if not self.job.destinations:
+            return result(FAILED, "No destination tags selected.")
+
+        timestamps = get_timestamp_fields(read_metadata(self.exiftool, file_info.path))
+        plan = build_plan(file_info, timestamps, self.job.source_tag,
+                          self.job.destinations)
+
+        if any(issue.startswith("Source") for issue in plan.issues):
+            return result(SKIPPED, plan.issues[0])
+
+        if not plan.has_changes:
+            return result(SKIPPED, "Destinations already match the source.")
+
+        args = build_exiftool_args(
+            self.job.source_tag, self.job.destinations, file_info.path
+        )
+        outcome = self.exiftool.execute_command(args, timeout=self.file_timeout)
+        if outcome.ok:
+            count = sum(1 for change in plan.changes if change.changes_value)
+            return result(COMPLETED, f"Applied {count} tag(s).")
+
+        detail = outcome.stderr.strip() or f"ExifTool exited with code {outcome.returncode}."
+        return result(FAILED, detail)
+
+    def run(self) -> dict:
+        """Process every file in the job. Returns a summary dict.
+
+        Runs to completion on the calling (worker) thread; the UI observes
+        progress through the events queue.
+        """
+        start = time.perf_counter()
+        total = len(self.job.files)
+        counts = {COMPLETED: 0, FAILED: 0, SKIPPED: 0}
+        cancelled = False
+        processed = 0
+
+        self.events.put({
+            "kind": "start",
+            "total": total,
+            "source_tag": self.job.source_tag,
+            "destinations": list(self.job.destinations),
+        })
+
+        for index, file_info in enumerate(self.job.files):
+            # Cancellation and pause are evaluated only between files.
+            if self.cancel_event.is_set():
+                cancelled = True
+                break
+
+            while self.pause_event.is_set() and not self.cancel_event.is_set():
+                time.sleep(0.1)
+
+            if self.cancel_event.is_set():
+                cancelled = True
+                break
+
+            self.events.put({
+                "kind": "current", "index": index, "name": file_info.name,
+            })
+
+            result = self.process_file(file_info)
+            counts[result.status] += 1
+            processed += 1
+            self.events.put({"kind": "file", "index": index, "result": result})
+
+        summary = {
+            "total": total,
+            "processed": processed,
+            "counts": counts,
+            "cancelled": cancelled,
+            "elapsed": time.perf_counter() - start,
+        }
+        self.events.put({"kind": "finished", "summary": summary})
+        return summary

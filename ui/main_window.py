@@ -22,6 +22,7 @@ from core.exiftool import ExifTool
 from ui.editor_panel import EditorPanel
 from ui.file_browser import FileBrowser
 from ui.metadata_panel import MetadataPanel
+from ui.monitor_panel import MonitorPanel
 from ui.sidebar import Sidebar
 from utils.icons import load_icon
 
@@ -160,6 +161,7 @@ class MainWindow(ctk.CTk):
         self.file_browser = None
         self.metadata_panel = None
         self.editor_panel = None
+        self.monitor_panel = None
         self._explorer_body = None
         self._viewer_body = None
 
@@ -201,6 +203,14 @@ class MainWindow(ctk.CTk):
             elif key == "editor":
                 self.editor_panel = EditorPanel(body, self.exiftool)
                 self.editor_panel.pack(fill="both", expand=True)
+            elif key == "monitor":
+                self.monitor_panel = MonitorPanel(
+                    body,
+                    self.exiftool,
+                    files_provider=lambda: self.file_browser.files,
+                    on_status=self.show_status,
+                )
+                self.monitor_panel.pack(fill="both", expand=True)
             else:
                 placeholder = ctk.CTkLabel(
                     body,

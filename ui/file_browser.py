@@ -38,6 +38,8 @@ class FileBrowser(ctk.CTkFrame):
 
         self.current_folder: "Path | None" = None
         self.selected_file = None
+        # Last scan's FileInfo objects; the Monitor page batches over this list.
+        self.files: list = []
         self._rows: dict[Path, ctk.CTkFrame] = {}
 
         self._build_folder_card()
@@ -145,6 +147,7 @@ class FileBrowser(ctk.CTkFrame):
         )
 
         files = scan_directory(self.current_folder, recursive=self.recursive_var.get())
+        self.files = files
         for info in files:
             self._add_row(info)
 
@@ -161,6 +164,7 @@ class FileBrowser(ctk.CTkFrame):
         for row in self._rows.values():
             row.destroy()
         self._rows.clear()
+        self.files = []
         self.empty_label.configure(text="Select a folder to browse its media files.")
 
     def _add_row(self, info):

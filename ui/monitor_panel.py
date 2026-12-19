@@ -1,0 +1,380 @@
+"""Processing Monitor page (Milestone 6).
+
+Job controls (source/destination selection), a live progress display, and
+an activity log. The batch runs on a worker thread via core.processor.
+BatchProcessor; this page only renders events drained from a queue, so the
+UI thread never touches ExifTool.
+
+Progress is file-level only: a processed-file count is honest, byte-level
+progress is not claimed (ExifTool does not reliably report rewritten bytes).
+"""
+
+import queue
+import threading
+import time
+
+import customtkinter as ctk
+
+from config import PALETTE
+from core.metadata import TIMESTAMP_FIELDS
+from core.processor import (
+    COMPLETED,
+    FAILED,
+    FILE_MODIFY_SOURCE,
+    SKIPPED,
+    BatchJob,
+    BatchProcessor,
+)
+
+_POLL_MS = 120
+
+
+class MonitorPanel(ctk.CTkFrame):
+    """Configure and observe a metadata batch over the Explorer's file list."""
+
+    def __init__(self, master, exiftool, files_provider, on_status=None):
+        super().__init__(master, fg_color="transparent")
+        self.exiftool = exiftool
+        # Callable returning list[FileInfo] for the currently loaded folder.
+        self.files_provider = files_provider
+        self.on_status = on_status
+
+        self.source_var = ctk.StringVar(value=FILE_MODIFY_SOURCE)
+        # Default matches the project's original workflow: every embedded
+        # date field copied from the filesystem timestamp.
+        self.dest_vars = {tag: ctk.BooleanVar(value=True) for tag in TIMESTAMP_FIELDS}
+
+        self.processor: "BatchProcessor | None" = None
+        self.events: "queue.Queue | None" = None
+        self.running = False
+        self.job_started = None
+        self.job_total = 0
+        self._counters = {COMPLETED: 0, FAILED: 0, SKIPPED: 0}
+        self._log_tags_done: set[str] = set()
+
+        self._build()
+
+    # --- construction -----------------------------------------------------------
+
+    def _build(self):
+        self._build_config_card()
+        self._build_progress_card()
+        self._build_log_card()
+
+    def _build_config_card(self):
+        card = ctk.CTkFrame(self, fg_color=PALETTE["card"], corner_radius=10)
+        card.pack(fill="x", pady=(0, 12))
+
+        source_row = ctk.CTkFrame(card, fg_color="transparent")
+        source_row.pack(fill="x", padx=14, pady=(12, 4))
+
+        ctk.CTkLabel(
+            source_row, text="Copy from", text_color=PALETTE["text"],
+            font=("Segoe UI", 12),
+        ).pack(side="left")
+
+        self.source_menu = ctk.CTkOptionMenu(
+            source_row,
+            variable=self.source_var,
+            values=[FILE_MODIFY_SOURCE, *TIMESTAMP_FIELDS],
+            width=280,
+            fg_color=PALETTE["border"],
+            button_color=PALETTE["border"],
+            button_hover_color=PALETTE["accent"],
+            text_color=PALETTE["text"],
+            dropdown_fg_color=PALETTE["card"],
+            dropdown_hover_color=PALETTE["border"],
+        )
+        self.source_menu.pack(side="left", padx=12)
+
+        dest_row = ctk.CTkFrame(card, fg_color="transparent")
+        dest_row.pack(fill="x", padx=14, pady=(4, 8))
+
+        ctk.CTkLabel(
+            dest_row, text="Copy into", text_color=PALETTE["text"],
+            font=("Segoe UI", 12),
+        ).pack(side="left")
+
+        for tag in TIMESTAMP_FIELDS:
+            ctk.CTkCheckBox(
+                dest_row, text=tag, variable=self.dest_vars[tag],
+                fg_color=PALETTE["accent"], text_color=PALETTE["text_muted"],
+            ).pack(side="left", padx=10)
+
+        actions = ctk.CTkFrame(card, fg_color="transparent")
+        actions.pack(fill="x", padx=14, pady=(0, 12))
+
+        self.start_button = ctk.CTkButton(
+            actions, text="Start batch", width=110, height=32,
+            command=self._start,
+            fg_color=PALETTE["accent"], hover_color="#2f6bcb",
+            text_color="white",
+        )
+        self.start_button.pack(side="left")
+
+        self.pause_button = ctk.CTkButton(
+            actions, text="Pause", width=90, height=32, state="disabled",
+            command=self._toggle_pause,
+            fg_color=PALETTE["border"], hover_color=PALETTE["accent"],
+            text_color=PALETTE["text"],
+        )
+        self.pause_button.pack(side="left", padx=8)
+
+        self.cancel_button = ctk.CTkButton(
+            actions, text="Cancel", width=90, height=32, state="disabled",
+            command=self._cancel,
+            fg_color=PALETTE["border"], hover_color=PALETTE["red"],
+            text_color=PALETTE["text"],
+        )
+        self.cancel_button.pack(side="left")
+
+        # Config controls disabled while a job runs; stored for easy toggling.
+        self._config_widgets = [self.source_menu] + [
+            c for c in dest_row.winfo_children() if isinstance(c, ctk.CTkCheckBox)
+        ]
+
+    def _build_progress_card(self):
+        card = ctk.CTkFrame(self, fg_color=PALETTE["card"], corner_radius=10)
+        card.pack(fill="x", pady=(0, 12))
+
+        self.progress_status = ctk.CTkLabel(
+            card, text="Idle", anchor="w", text_color=PALETTE["text_muted"],
+            font=("Segoe UI", 12),
+        )
+        self.progress_status.pack(fill="x", padx=14, pady=(12, 6))
+
+        self.progress_bar = ctk.CTkProgressBar(
+            card, progress_color=PALETTE["accent"], fg_color=PALETTE["border"],
+            height=10,
+        )
+        self.progress_bar.set(0)
+        self.progress_bar.pack(fill="x", padx=14)
+
+        stats = ctk.CTkFrame(card, fg_color="transparent")
+        stats.pack(fill="x", padx=14, pady=(8, 12))
+
+        self.counts_label = ctk.CTkLabel(
+            stats, text="Completed 0   |   Failed 0   |   Skipped 0",
+            text_color=PALETTE["text_muted"], font=("Segoe UI", 11),
+        )
+        self.counts_label.pack(side="left")
+
+        self.elapsed_label = ctk.CTkLabel(
+            stats, text="", text_color=PALETTE["text_muted"],
+            font=("Consolas", 11),
+        )
+        self.elapsed_label.pack(side="right")
+
+    def _build_log_card(self):
+        card = ctk.CTkFrame(self, fg_color=PALETTE["card"], corner_radius=10)
+        card.pack(fill="both", expand=True)
+
+        ctk.CTkLabel(
+            card, text="Activity", anchor="w", text_color=PALETTE["text_muted"],
+            font=("Segoe UI", 10, "bold"),
+        ).pack(fill="x", padx=14, pady=(10, 4))
+
+        self.log_box = ctk.CTkTextbox(
+            card, fg_color=PALETTE["bg"], text_color=PALETTE["text_muted"],
+            font=("Consolas", 10), activate_scrollbars=True,
+        )
+        self.log_box.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+        self.log_box.configure(state="disabled")
+
+    # --- job controls --------------------------------------------------------------
+
+    def _selected_destinations(self) -> list[str]:
+        return [tag for tag, var in self.dest_vars.items() if var.get()]
+
+    def _start(self):
+        if self.running:
+            return
+
+        files = list(self.files_provider() or [])
+        if not files:
+            self._log("No files to process — load a folder in File Explorer first.")
+            return
+
+        destinations = self._selected_destinations()
+        if not destinations:
+            self._log("Select at least one destination tag before starting.")
+            return
+
+        job = BatchJob(files=files, source_tag=self.source_var.get(),
+                       destinations=destinations)
+        self.events = queue.Queue()
+        self.processor = BatchProcessor(
+            exiftool=self.exiftool, job=job, events=self.events,
+        )
+
+        self.running = True
+        self.job_started = time.perf_counter()
+        self.job_total = len(files)
+        self._counters = {COMPLETED: 0, FAILED: 0, SKIPPED: 0}
+        self.progress_bar.set(0)
+        self._set_counts(0, 0, 0)
+        self._set_controls(running=True)
+        self.progress_status.configure(
+            text=f"Starting batch of {len(files)} file(s)...",
+            text_color=PALETTE["yellow"],
+        )
+        self._log(
+            f"Batch started: source '{job.source_tag}' -> "
+            f"{', '.join(job.destinations)} on {len(files)} file(s)."
+        )
+        if self.on_status:
+            self.on_status("Processing...", PALETTE["yellow"])
+
+        threading.Thread(target=self.processor.run, daemon=True).start()
+        self._poll_events()
+
+    def _toggle_pause(self):
+        if not self.running or self.processor is None:
+            return
+        if self.pause_button.cget("text") == "Pause":
+            self.processor.pause()
+            self.pause_button.configure(text="Resume")
+            self.progress_status.configure(text="Paused (finishing current file).",
+                                           text_color=PALETTE["yellow"])
+            self._log("Pause requested — job stops after the current file.")
+        else:
+            self.processor.resume()
+            self.pause_button.configure(text="Pause")
+            self._log("Resumed.")
+
+    def _cancel(self):
+        if not self.running or self.processor is None:
+            return
+        self.processor.cancel()
+        self.cancel_button.configure(state="disabled")
+        self._log("Cancel requested — job stops before the next file.")
+
+    def _set_controls(self, running: bool):
+        state = "disabled" if running else "normal"
+        for widget in self._config_widgets:
+            widget.configure(state=state)
+        self.start_button.configure(state=state)
+        self.pause_button.configure(
+            state="normal" if running else "disabled",
+            text="Pause",
+        )
+        self.cancel_button.configure(state="normal" if running else "disabled")
+
+    # --- event polling ------------------------------------------------------------
+
+    def _poll_events(self):
+        """Drain worker events onto the widgets (UI thread only)."""
+        if not self.running or self.events is None:
+            return
+
+        try:
+            while True:
+                event = self.events.get_nowait()
+                self._handle_event(event)
+        except queue.Empty:
+            pass
+
+        self._refresh_elapsed()
+
+        if self.running:
+            self.after(_POLL_MS, self._poll_events)
+
+    def _handle_event(self, event):
+        kind = event.get("kind")
+
+        if kind == "start":
+            self.job_total = event["total"]
+            self.progress_status.configure(
+                text=f"Processing 0/{self.job_total} files...",
+                text_color=PALETTE["accent"],
+            )
+
+        elif kind == "current":
+            self.progress_status.configure(
+                text=f"Processing {event['index'] + 1}/{self.job_total} — "
+                f"{event['name']}",
+                text_color=PALETTE["accent"],
+            )
+
+        elif kind == "file":
+            result = event["result"]
+            self._counters[result.status] += 1
+            self._set_counts(
+                self._counters[COMPLETED],
+                self._counters[FAILED],
+                self._counters[SKIPPED],
+            )
+            icon = {COMPLETED: "\u2713", FAILED: "\u2717", SKIPPED: "\u2296"}[result.status]
+            color = {
+                COMPLETED: PALETTE["green"],
+                FAILED: PALETTE["red"],
+                SKIPPED: PALETTE["yellow"],
+            }[result.status]
+            self._log(f"{icon} {result.name}: {result.message}", color=color)
+            done = sum(self._counters.values())
+            self.progress_bar.set(done / max(1, self.job_total))
+
+        elif kind == "finished":
+            self._finish(event["summary"])
+
+    def _finish(self, summary):
+        self.running = False
+        self.processor = None
+        self._set_controls(running=False)
+        self.progress_bar.set(1.0)
+
+        counts = summary["counts"]
+        if summary["cancelled"]:
+            text = (
+                f"Cancelled after {summary['processed']}/{summary['total']} files "
+                f"— {counts[COMPLETED]} done, {counts[FAILED]} failed, "
+                f"{counts[SKIPPED]} skipped in {_fmt_time(summary['elapsed'])}."
+            )
+            self.progress_status.configure(text=text, text_color=PALETTE["yellow"])
+            self._log("Batch cancelled by user.", color=PALETTE["yellow"])
+            if self.on_status:
+                self.on_status("Cancelled", PALETTE["yellow"])
+        else:
+            text = (
+                f"Done — {counts[COMPLETED]} completed, {counts[FAILED]} failed, "
+                f"{counts[SKIPPED]} skipped in {_fmt_time(summary['elapsed'])}."
+            )
+            self.progress_status.configure(
+                text=text,
+                text_color=PALETTE["green"] if counts[FAILED] == 0 else PALETTE["yellow"],
+            )
+            self._log("Batch finished.", color=PALETTE["green"])
+            if self.on_status:
+                self.on_status(
+                    f"Batch finished: {counts[COMPLETED]} completed, "
+                    f"{counts[FAILED]} failed, {counts[SKIPPED]} skipped"
+                )
+
+    # --- helpers ---------------------------------------------------------------------
+
+    def _refresh_elapsed(self):
+        if self.job_started is not None:
+            self.elapsed_label.configure(text=_fmt_time(time.perf_counter() - self.job_started))
+
+    def _set_counts(self, completed, failed, skipped):
+        self.counts_label.configure(
+            text=f"Completed {completed}   |   Failed {failed}   |   Skipped {skipped}"
+        )
+
+    def _log(self, line, color=None):
+        self.log_box.configure(state="normal")
+        start = self.log_box.index("end-1c")
+        self.log_box.insert("end", line + "\n")
+        if color and color not in self._log_tags_done:
+            self.log_box.tag_config(color, foreground=color)
+            self._log_tags_done.add(color)
+        if color:
+            self.log_box.tag_add(color, start, f"{start} linestart")
+        self.log_box.see("end")
+        self.log_box.configure(state="disabled")
+
+
+def _fmt_time(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    minutes, secs = divmod(seconds, 60)
+    return f"{minutes}m {secs:02d}s" if minutes else f"{secs}s"

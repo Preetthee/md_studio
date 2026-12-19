@@ -18,7 +18,33 @@
 | 3 — Metadata engine | M2 completion + M4 core | `core/exiftool.py`, `core/metadata.py` | **Implemented** |
 | 4 — Metadata Viewer page | M4 UI | `ui/metadata_panel.py`, `ui/main_window.py` | **Implemented** |
 | 5 — Metadata editor | M5 | `core/processor.py`, `ui/editor_panel.py`, `ui/main_window.py` | **Implemented** |
-| 6+ — Batch processing, verification, polish | M6–M8 | — | Detailed later, one at a time |
+| 6 — Processing engine | M6 | `core/processor.py`, `ui/monitor_panel.py`, `ui/file_browser.py`, `ui/main_window.py` | **Implemented** |
+| 7+ — Verification, history, polish | M7–M8 | — | Detailed later, one at a time |
+
+Phase 6 notes (implemented, verified):
+- `core/processor.py`: `BatchJob`/`FileResult`/`BatchProcessor` — worker-thread
+  execution with pause/cancel honoured only at file boundaries (never
+  mid-write), progress events via `queue.Queue`, per-file fresh reads,
+  skip-on-no-change, summary with counts + elapsed.
+- `ui/monitor_panel.py`: job controls (source dropdown + destination
+  checkboxes, defaults reproduce the original `-AllDates<FileModifyDate`
+  workflow), progress bar, completed/failed/skipped counters, elapsed
+  timer, colour-coded activity log, Pause/Resume and Cancel.
+- File list retained on `FileBrowser.files` for the batch input.
+- **ExifTool copy syntax correction** (caught by write-verification tests):
+  `-A<B` sets A (left) from B (right), so the plan emits
+  `-DateTimeOriginal<FileModifyDate`, not the reverse. Editor preview
+  updated automatically.
+- `-P` added so processing preserves the file modification time — repeat
+  runs are true no-ops (without it, every write drifts the source date).
+- Date comparisons tolerate exiftool's sub-second rounding vs filesystem
+  truncation (≤1s), preventing pointless rewrites.
+- Known format limitation: `MediaCreateDate` is not writable on PNG
+  (QuickTime-family tag); exiftool exits 0 without applying it. MP4s
+  accept all four fields. Verification (M7) will surface this per file.
+- Verified: write verification against copies, idempotent second run
+  (skips), cancel-before-start, pause-at-boundary + resume, event sequence,
+  full UI flow (start → completion → cancel) with zero callback errors.
 
 Phase 5 notes (implemented, verified):
 - `core/processor.py`: `FilePlan`/`PlannedChange`, `build_plan`,
