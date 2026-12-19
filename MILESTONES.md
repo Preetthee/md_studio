@@ -1,0 +1,278 @@
+# MetaStudio — Milestone Plan (Mentor Mode)
+
+> Working document. The owner implements each phase; the assistant provides
+> specs, reviews code, and helps debug. Move to the next phase only after
+> the current one passes its acceptance criteria.
+>
+> Source of truth for project identity/goals: `MetaStudio_Project_Context.md`.
+> UI target: the approved mockup (sidebar "WORKSPACE" nav, header with
+> ExifTool badge, File Explorer page with folder card / file list /
+> Metadata Preview, bottom status bar).
+
+## Roadmap
+
+| Phase | Covers | Files | Status |
+|-------|--------|-------|--------|
+| 1 — App shell | M1 (rework) | `config.py`, `ui/sidebar.py`, `ui/main_window.py` | **Implemented** |
+| 2 — File Explorer core | M3 | `core/scanner.py`, `ui/file_browser.py`, `config.py`, `ui/main_window.py` | **Implemented** |
+| 3 — Metadata engine | M2 completion + M4 core | `core/exiftool.py`, `core/metadata.py` | **Implemented** |
+| 4 — Metadata Viewer page | M4 UI | `ui/metadata_panel.py`, `ui/main_window.py` | **Implemented** |
+| 5+ — Editor, batch processing, verification, polish | M5–M8 | — | Detailed later, one at a time |
+
+Implementation notes (Phases 1–4, verified with smoke tests):
+
+- ExifTool 13.64 detected via bundled `tools/exiftool.exe`.
+- Verified against a real 11.8 GB MP4: embedded `CreateDate`/`ModifyDate`/
+  `MediaCreateDate` read correctly and flagged as mismatching the filesystem
+  date; PNG screenshots without dates render placeholders without errors.
+- All 7 pages switch; update check still runs off the UI thread.
+- `read_metadata_json` uses plain `-json` (flat output); `get_timestamp_fields`
+  tolerates both flat and grouped structures.
+
+Run command for testing between phases:
+
+```
+.venv\Scripts\python.exe main.py
+```
+
+---
+
+## Phase 1 — App shell (ASSIGNED)
+
+**Objective:** Restructure the window to match the mockup: header with
+status badge, left sidebar navigation, switchable content pages, bottom
+status bar. No real functionality yet — all pages except later ones are
+placeholders.
+
+### New file: `config.py`
+
+Single source of truth for colors and file types so the UI never hardcodes
+them.
+
+- `APP_NAME = "MetaStudio"`
+- `PALETTE` dict with keys: `bg`, `sidebar`, `card`, `border`, `accent`,
+  `text`, `text_muted`, `green`, `yellow`, `red` (dark navy theme matching
+  the mockup).
+- `NAV_ITEMS`: list of `(key, label)` pairs — `dashboard`, `explorer`,
+  `viewer`, `editor`, `monitor`, `history`.
+- `SUPPORTED_EXTENSIONS`: set of image/video extensions (`.jpg`, `.jpeg`,
+  `.png`, `.heic`, `.bmp`, `.tif`, `.tiff`, `.webp`, `.mp4`, `.mov`,
+  `.mkv`, `.avi`, `.m4v`, `.mts`, `.3gp`, ...).
+
+### New file: `ui/sidebar.py` — `class Sidebar(ctk.CTkFrame)`
+
+- `__init__(self, parent, on_navigate)`
+  - Builds a `WORKSPACE` label, one nav button per entry of `NAV_ITEMS`,
+    and a Settings button packed at the **bottom** (`side="bottom"`).
+  - Stores `self.on_navigate` callback and `self.buttons` dict keyed by nav
+    key. The sidebar must know nothing about pages — it only reports clicks.
+- `_on_click(self, key)` — highlight the pressed button (accent), reset the
+  others, then call `self.on_navigate(key)`.
+- `_select(self, key)` — programmatic selection so the main window can
+  default to File Explorer at startup.
+
+### Rework `ui/main_window.py`
+
+Keep the existing `ExifTool` wiring and update-check worker/queue pattern.
+Split `build_ui()` into small builders:
+
+- `create_layout()` — calls `build_header()`, `build_sidebar()`,
+  `build_pages()`, `build_status_bar()`, then `show_page("explorer")`.
+- `build_header()` — title label on the left; move the existing ExifTool
+  status label and update (↑) button here, restyled as a badge using
+  `PALETTE` colors. `check_exiftool()` / `check_for_updates()` keep working,
+  writing to the new status widget.
+- `build_pages()` — `self.pages: dict[str, ctk.CTkFrame]`, one frame per nav
+  key, each containing a title label placeholder. Frames are created but not
+  packed.
+- `build_status_bar()` — thin bottom bar: status label ("Ready") on the
+  left, "N files detected" label on the right.
+- `show_page(key)` — `pack_forget()` every page frame, then `pack()` the
+  selected one into `self.content`; call `self.sidebar._select(key)`.
+- `show_status(message, color=None)` — updates the bottom-bar left label.
+
+### Design rules for this phase
+
+1. Build sidebar/content frames **before** wiring buttons that reference
+   them, to avoid `AttributeError` at startup.
+2. Page switching via `pack_forget()`/`pack()` over `self.pages` — simple
+   and sufficient; do not grid-stack.
+3. Dependency direction: `main_window → sidebar`. Never the reverse.
+4. Colors only from `config.PALETTE` — no inline hex strings in UI code.
+
+### Acceptance criteria
+
+- [ ] Window opens with sidebar; File Explorer pre-selected and highlighted.
+- [ ] Header badge shows the real ExifTool status (green/red, version).
+- [ ] Clicking any nav item swaps the page frame and moves the highlight.
+- [ ] Bottom bar shows "Ready"; status color changes correctly on ExifTool
+      failure.
+- [ ] Update check (↑) still runs off the UI thread and updates the badge.
+- [ ] No hex color literals or extension lists outside `config.py`.
+
+---
+
+## Phase 2 — File Explorer core (M3)
+
+**Objective:** Folder selection, recursive/non-recursive scanning, media
+filtering, file list with icons/sizes, click-to-select, status-bar wiring.
+Matches the mockup's File Explorer page (folder card, FILE NAME / SIZE list).
+
+### `config.py` additions
+
+- `MEDIA_ICONS` mapping: extension category → Unicode glyph
+  (video 🎬, image 🖼, other 📄).
+- `SCAN_RECURSIVE_DEFAULT = False`.
+
+### New file: `core/scanner.py`
+
+- `@dataclass FileInfo` — `path: Path`, `name`, `size_bytes: int`,
+  `file_modify_date: datetime`, `extension: str`, `kind: str`
+  (`"image"`/`"video"`).
+- `scan_directory(path: str | Path, recursive: bool = False) -> list[FileInfo]`
+  - Walks the directory (`Path.iterdir` or `Path.rglob` when recursive).
+  - Filters via `config.SUPPORTED_EXTENSIONS` (case-insensitive).
+  - Skips unreadable entries gracefully (try/except per entry, no crash).
+  - Returns a list sorted by name.
+- `get_file_information(path) -> FileInfo | None` — single-file variant.
+- `filter_media_files(paths) -> list[FileInfo]` — reuse the extension
+  filter; keep this as the single filtering function used by both scan and
+  single-file paths.
+
+### New file: `ui/file_browser.py` — `class FileBrowser(ctk.CTkFrame)`
+
+- `__init__(self, parent, on_file_selected=None)` — builds:
+  - **Folder card**: path label + `Browse` button (`filedialog.askdirectory`),
+    plus a recursive-scan checkbox.
+  - **File list card**: `FILE NAME / SIZE` column header, then a scrollable
+    frame of rows (icon glyph + name + formatted size). Row click →
+    highlight selected row (accent border/background) and invoke
+    `on_file_selected(file_info)`.
+- `load_folder(path: str)` — calls `scanner.scan_directory`, populates
+  rows, updates "N files detected" via a callback.
+- `_format_size(n_bytes) -> str` — human-readable (KB/MB/GB).
+- Row implementation hint: one `ctk.CTkFrame` row containing three labels;
+  bind click on the row **and** its children (`lambda e, f=info: ...`) since
+  child widgets swallow clicks otherwise.
+
+### `ui/main_window.py` changes
+
+- Replace the Explorer placeholder with a `FileBrowser` instance; pass
+  `on_file_selected` (Phase 4 will consume it; for now store
+  `self.selected_file` and update the status bar).
+
+### Acceptance criteria
+
+- [ ] Browse opens a dialog; selecting a folder lists its media files with
+      icons and human-readable sizes.
+- [ ] Recursive checkbox re-scans including subfolders.
+- [ ] Clicking a row highlights it and the bottom bar shows the file count.
+- [ ] Empty folder shows "No media files" instead of an error.
+- [ ] Scanning a large folder does not block the UI long enough to feel
+      frozen (scan itself may be synchronous at this stage; note if it is).
+
+---
+
+## Phase 3 — Metadata engine (M2 completion + M4 core)
+
+**Objective:** Reliable ExifTool command execution and metadata reading, so
+the UI can display embedded timestamps alongside filesystem timestamps.
+
+### `core/exiftool.py` additions
+
+- `execute_command(self, args: list[str], timeout: int = 30) -> ExecResult`
+  - `ExecResult` dataclass: `returncode`, `stdout`, `stderr`, `ok`.
+  - Runs `[self.executable] + args` via `subprocess.run`, captures all
+    three streams, handles `FileNotFoundError` and `TimeoutExpired`.
+  - This is the foundation every later milestone builds on. Persistent
+    `-stay_open` mode is deferred until a measured need (M6).
+- `read_metadata_json(self, path) -> dict` — calls `execute_command` with
+  `["-JSON", "-G", "-G1", str(path)]`, parses JSON, returns
+  `{}` on failure (never raises into the UI).
+
+### New file: `core/metadata.py`
+
+- `read_metadata(path) -> dict` — thin wrapper over `ExifTool.read_metadata_json`
+  (constructor-injected so tests can stub it).
+- `get_timestamp_fields(meta: dict) -> dict` — normalized view with fixed
+  keys: `DateTimeOriginal`, `CreateDate`, `ModifyDate`, `MediaCreateDate`.
+  Because of `-G` output, search **all tag groups** (EXIF, QuickTime, XMP,
+  AVC…) and prefer the first non-empty value; document the precedence rule
+  in a docstring.
+- `compare_timestamps(file_info: FileInfo, timestamps: dict) -> dict` —
+  returns, per field, `{value, matches_file_modified: bool}`. Missing values
+  are `None`, never invented.
+- No UI imports here; pure logic only.
+
+### Acceptance criteria
+
+- [ ] `execute_command` returns structured results for a valid file, a
+      missing file, and a bad argument — no exceptions escape.
+- [ ] `get_timestamp_fields` returns consistent keys for an MP4, a JPEG,
+      and a file with no dates (empty dict values, no crash).
+- [ ] A quick script (throwaway, not committed) prints timestamps for one
+      sample video and one sample image correctly.
+
+---
+
+## Phase 4 — Metadata Viewer page (M4 UI)
+
+**Objective:** When a file is selected in the Explorer, display filesystem
+timestamps beside embedded metadata timestamps, highlight mismatches, and
+do it all off the UI thread.
+
+### New file: `ui/metadata_panel.py` — `class MetadataPanel(ctk.CTkFrame)`
+
+- `__init__(self, parent)` — builds:
+  - Header row: selected file name + "Selected file" badge (mockup style).
+  - **Filesystem** group: File name, File size, File Modified.
+  - **Embedded** group: MediaCreateDate, DateTimeOriginal, CreateDate,
+      ModifyDate.
+  - Mismatch highlight: rows whose embedded value differs from
+      FileModifyDate get a yellow tint (this is the original problem the
+      project exists to solve — make it visible).
+- `show_file(file_info: FileInfo)` — fills filesystem columns instantly
+  from `FileInfo`; resets embedded columns to "…".
+- `load_metadata(file_info: FileInfo)` — starts a worker thread running
+  `metadata.read_metadata` + `get_timestamp_fields`, posts the result to a
+  queue; a `_poll_metadata_queue()` on the UI thread fills the embedded
+  columns. Reuse the existing queue pattern from the update check.
+- `clear()` — reset all fields (used when selection is cleared).
+
+### `ui/main_window.py` changes
+
+- `on_file_selected(file_info)` — calls `metadata_panel.show_file(...)` and
+  switches to (or stays on) the Viewer page with the panel loaded.
+- Wire `self.selected_file` into the status bar.
+
+### Acceptance criteria
+
+- [ ] Selecting a file in the Explorer shows filesystem values immediately;
+      embedded values appear after the worker finishes.
+- [ ] A file whose `DateTimeOriginal` ≠ `FileModifyDate` shows the mismatch
+      highlight.
+- [ ] Rapidly clicking different files does not interleave stale results
+      (guard: ignore results for a file that is no longer selected, or
+      cancel-by-check).
+- [ ] A file with no embedded dates shows "—" placeholders, no crash.
+- [ ] UI never freezes while a metadata read is in flight.
+
+---
+
+## Later phases (outline only — specced when reached)
+
+- **Phase 5 (M5):** Metadata editor — source/destination tag selection,
+  change preview, dry run.
+- **Phase 6 (M6):** Batch processing engine — worker pool, progress
+  reporting, pause/resume/cancel, monitor page.
+- **Phase 7 (M7):** Verification and history — re-read after write,
+  before/after comparison, logs, history page, report export.
+- **Phase 8 (M8):** Polish — persistent settings, themes, packaging.
+
+## Review workflow
+
+1. Owner implements the current phase and runs it.
+2. Owner says "review phase N"; assistant reads the files and reports bugs,
+   design issues, and acceptance-criteria gaps.
+3. Fixes are iterated until all checkboxes pass, then the next phase is
+   assigned with detailed guidance.

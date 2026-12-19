@@ -1,0 +1,102 @@
+"""Read and interpret ExifTool metadata; expose normalized timestamp fields.
+
+Pure logic only — no UI imports. The ExifTool instance is injected so tests
+can stub it out.
+"""
+
+from datetime import datetime
+
+# The four canonical date fields MetaStudio cares about.
+TIMESTAMP_FIELDS = ("DateTimeOriginal", "CreateDate", "ModifyDate", "MediaCreateDate")
+
+# Tag groups searched first, in this precedence order. A photo's EXIF date
+# wins over an unrelated group's ModifyDate.
+PREFERRED_GROUPS = ("EXIF", "QuickTime", "XMP")
+
+# ExifTool writes dates like "2024:05:10 13:22:11", optionally with an
+# offset like "+02:00".
+_EMBEDDED_DATE_FORMATS = ("%Y:%m:%d %H:%M:%S%z", "%Y:%m:%d %H:%M:%S")
+
+
+def read_metadata(exiftool, path) -> dict:
+    """Read one file's metadata via the injected ExifTool instance.
+
+    Returns a dict keyed by tag group (e.g. {"EXIF": {...}, "QuickTime":
+    {...}}), or {} when the file cannot be read. Never raises.
+    """
+    return exiftool.read_metadata_json(path)
+
+
+def get_timestamp_fields(meta: dict) -> dict:
+    """Return {field: value-or-None} for the canonical date fields.
+
+    Handles both flat (-json) and grouped (-G -G1) ExifTool output, and
+    matches tags case-insensitively by their base name, so "xmp:CreateDate"
+    is recognized as "CreateDate". Group precedence follows
+    PREFERRED_GROUPS; within a group the first non-empty value wins.
+    """
+    found = {field: None for field in TIMESTAMP_FIELDS}
+    if not isinstance(meta, dict):
+        return found
+
+    def consider(base_name: str, value) -> None:
+        if base_name in found and found[base_name] is None and value:
+            found[base_name] = str(value)
+
+    # Walk preferred groups first, then any remaining groups.
+    ordered = [name for name in PREFERRED_GROUPS if name in meta]
+    ordered += [name for name in meta if name not in PREFERRED_GROUPS]
+
+    for group in ordered:
+        content = meta.get(group)
+        if isinstance(content, dict):
+            for tag, value in content.items():
+                consider(str(tag).split(":")[-1], value)
+        else:
+            # Flat output: the top-level key is the tag itself.
+            consider(str(group).split(":")[-1], content)
+
+    return found
+
+
+def compare_timestamps(file_info, timestamps: dict) -> dict:
+    """Compare embedded timestamps against the filesystem modify date.
+
+    Returns {field: {"value": str-or-None, "matches_file_modified":
+    bool-or-None}}. A field with no embedded value, or one that cannot be
+    parsed, gets matches_file_modified=None so the UI can render a
+    placeholder instead of a false mismatch.
+    """
+    file_date = file_info.file_modify_date
+    comparison = {}
+    for field, value in timestamps.items():
+        if value is None:
+            comparison[field] = {"value": None, "matches_file_modified": None}
+            continue
+        comparison[field] = {
+            "value": value,
+            "matches_file_modified": _matches(file_date, value),
+        }
+    return comparison
+
+
+def _matches(file_date: datetime, embedded_value: str) -> "bool | None":
+    """True when an ExifTool date string equals the filesystem timestamp.
+
+    Timezone offsets are stripped before comparison: both sides are local
+    wall-clock times, so comparing wall clocks is the meaningful check.
+    Returns None when the embedded value cannot be parsed.
+    """
+    parsed = _parse_embedded(embedded_value)
+    if parsed is None:
+        return None
+    return parsed.replace(tzinfo=None) == file_date.replace(tzinfo=None)
+
+
+def _parse_embedded(value: str):
+    for fmt in _EMBEDDED_DATE_FORMATS:
+        try:
+            return datetime.strptime(value, fmt)
+        except ValueError:
+            continue
+    return None

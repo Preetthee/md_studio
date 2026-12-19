@@ -1,92 +1,290 @@
+"""Main application window: header, sidebar, switchable pages, status bar.
+
+Layout order (pack side effects matter): header on top, status bar on the
+bottom, then the sidebar and page area share the middle. Frames are built
+before buttons that reference them, so nothing dangles at startup.
+"""
+
+import queue
+import threading
+
 import customtkinter as ctk
 
-from tkinter import filedialog
-
+from config import (
+    APP_NAME,
+    DEFAULT_PAGE,
+    NAV_ITEMS,
+    PALETTE,
+    PAGE_SUBTITLES,
+    PAGE_TITLES,
+)
 from core.exiftool import ExifTool
+from ui.file_browser import FileBrowser
+from ui.metadata_panel import MetadataPanel
+from ui.sidebar import Sidebar
 
 
 class MainWindow(ctk.CTk):
 
-    def __int__(self):
+    def __init__(self):
         super().__init__()
 
-        self.title("MD Studio")
-        self.geometry("1100x700")
-        self.resizable(False,False)
-        self.minsize(850,550)
-
-        ctk.set_appearance_mode("system")
+        ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
+
+        self.title(APP_NAME)
+        self.geometry("1100x700")
+        self.minsize(850, 550)
+        self.configure(fg_color=PALETTE["bg"])
 
         self.exiftool = ExifTool()
 
-        self.selected_folder = None
+        # Thread-safe channel for worker -> UI updates.
+        self.update_queue = queue.Queue()
 
-        self.build_ui()
+        self.selected_file = None
+
+        self.create_layout()
         self.check_exiftool()
 
-    def build_ui(self):
+    # --- layout ---------------------------------------------------------------
 
-        #header
-        self.header = ctk.CTkFrame(self)
-        self.header.pack(fill="x", padx=20, pady=15)
+    def create_layout(self):
+        self.build_header()
+        self.build_status_bar()
+        self.build_sidebar()
+        self.build_pages()
+        self.show_page(DEFAULT_PAGE)
 
-        self.title_label = ctk.CTkLabel(
+    def build_header(self):
+        self.header = ctk.CTkFrame(self, fg_color=PALETTE["bg"], corner_radius=0)
+        self.header.pack(fill="x", side="top")
+
+        logo = ctk.CTkLabel(
             self.header,
+            text="\u25a6",
+            fg_color=PALETTE["accent"],
+            text_color="white",
+            corner_radius=6,
+            width=30,
+            height=30,
+            font=("Segoe UI", 14, "bold"),
+        )
+        logo.pack(side="left", padx=(16, 8), pady=10)
+
+        title = ctk.CTkLabel(
+            self.header,
+            text=APP_NAME,
+            font=("Segoe UI", 15, "bold"),
+            text_color=PALETTE["text"],
+        )
+        title.pack(side="left")
+
+        # Small "up" button for update checks, far right.
+        self.update_button = ctk.CTkButton(
+            self.header,
+            text="\u2191",
+            width=30,
+            height=26,
+            command=self.check_for_updates,
+            fg_color=PALETTE["card"],
+            hover_color=PALETTE["border"],
+            text_color=PALETTE["text_muted"],
+        )
+        self.update_button.pack(side="right", padx=(0, 8), pady=10)
+
+        # ExifTool status badge: bordered frame with a label inside.
+        self.status_badge = ctk.CTkFrame(
+            self.header,
+            fg_color="transparent",
+            border_width=1,
+            border_color=PALETTE["border"],
+            corner_radius=6,
+        )
+        self.status_badge.pack(side="right", padx=(0, 12), pady=10)
+
+        self.status_label = ctk.CTkLabel(
+            self.status_badge,
             text="Checking ExifTool...",
-            text_color="orange"
+            text_color=PALETTE["text_muted"],
+            font=("Segoe UI", 11),
         )
+        self.status_label.pack(padx=10, pady=3)
 
-        self.status_label.pack(side="right", padx = 15)
+    def build_status_bar(self):
+        self.status_bar = ctk.CTkFrame(
+            self, fg_color=PALETTE["sidebar"], corner_radius=0, height=30
+        )
+        self.status_bar.pack(fill="x", side="bottom")
 
-        self.content = ctk.CTkFrame(self)
-        self.content.pack(
-            fill="both",
-            expand=True,
-            padx=20,
-            pady=(0,20),
+        self.status_dot = ctk.CTkLabel(
+            self.status_bar,
+            text="\u25cf",
+            text_color=PALETTE["green"],
+            font=("Segoe UI", 10),
+        )
+        self.status_dot.pack(side="left", padx=(14, 4))
+
+        self.status_bar_label = ctk.CTkLabel(
+            self.status_bar,
+            text="Ready",
+            text_color=PALETTE["text_muted"],
+            font=("Segoe UI", 11),
+        )
+        self.status_bar_label.pack(side="left")
+
+        self.count_label = ctk.CTkLabel(
+            self.status_bar,
+            text="",
+            text_color=PALETTE["text_muted"],
+            font=("Segoe UI", 11),
+        )
+        self.count_label.pack(side="right", padx=14)
+
+    def build_sidebar(self):
+        self.sidebar = Sidebar(self, on_navigate=self.show_page)
+        self.sidebar.pack(side="left", fill="y")
+
+    def build_pages(self):
+        self.pages_area = ctk.CTkFrame(self, fg_color=PALETTE["bg"])
+        self.pages_area.pack(side="left", fill="both", expand=True, padx=18, pady=14)
+
+        self.pages: dict[str, ctk.CTkFrame] = {}
+        self.file_browser = None
+        self.metadata_panel = None
+
+        keys = [key for key, _ in NAV_ITEMS] + ["settings"]
+        for key in keys:
+            page = ctk.CTkFrame(self.pages_area, fg_color="transparent")
+            self.pages[key] = page
+
+            heading = ctk.CTkLabel(
+                page,
+                text=PAGE_TITLES[key],
+                font=("Segoe UI", 18, "bold"),
+                text_color=PALETTE["text"],
+                anchor="w",
             )
+            heading.pack(fill="x", pady=(0, 2))
 
-        self.folder_button = ctk.CTkButton(
-            self.content,
-            text="select Folder",
-            command=self.selected_folder
+            subtitle = ctk.CTkLabel(
+                page,
+                text=PAGE_SUBTITLES[key],
+                text_color=PALETTE["text_muted"],
+                anchor="w",
+            )
+            subtitle.pack(fill="x", pady=(0, 12))
+
+            body = ctk.CTkFrame(page, fg_color="transparent")
+            body.pack(fill="both", expand=True)
+
+            if key == "explorer":
+                self.file_browser = FileBrowser(
+                    body,
+                    on_file_selected=self._on_file_selected,
+                    on_files_changed=self._on_files_changed,
+                )
+                self.file_browser.pack(fill="both", expand=True)
+            elif key == "viewer":
+                self.metadata_panel = MetadataPanel(body, self.exiftool)
+                self.metadata_panel.pack(fill="both", expand=True)
+            else:
+                placeholder = ctk.CTkLabel(
+                    body,
+                    text="This section arrives in a later milestone.",
+                    text_color=PALETTE["text_muted"],
+                )
+                placeholder.pack(pady=40)
+
+    # --- navigation and status --------------------------------------------------
+
+    def show_page(self, key):
+        for page in self.pages.values():
+            page.pack_forget()
+        self.pages[key].pack(fill="both", expand=True)
+        self.sidebar._select(key)
+
+    def show_status(self, message, color=None):
+        """Update the bottom-bar status text."""
+        self.status_bar_label.configure(
+            text=message, text_color=color or PALETTE["text_muted"]
         )
 
-        self.folder_button.pack(pady=20)
+    def _on_files_changed(self, count):
+        self.count_label.configure(text=f"{count} files detected")
+        self.show_status("Ready")
 
-        self.welcome_label = ctk.CTkLabel(
-            self.content,
-            text="Welcome to MD Studio",
-            font=("Arial", 22, "bold")
-        )
+    def _on_file_selected(self, file_info):
+        self.selected_file = file_info
+        if self.metadata_panel is not None:
+            self.metadata_panel.show_file(file_info)
+        self.show_status(f"Selected {file_info.name}")
 
-        self.welcome_label.pack(pady=30)
+    # --- ExifTool status and updates -------------------------------------------
 
-    def checl_exfiltool(self):
-
+    def check_exiftool(self):
         if self.exiftool.is_available():
-
             version = self.exiftool.get_version()
-
+            self.status_badge.configure(border_color=PALETTE["green"])
             self.status_label.configure(
                 text=f"ExifTool connected | Version {version}",
-                text_color="#4ade80"
+                text_color=PALETTE["green"],
             )
         else:
+            self.status_badge.configure(border_color=PALETTE["red"])
             self.status_label.configure(
-                            text=f"ExifTool not found",
-                            text_color="#f87171"
-                        )
+                text="ExifTool not found",
+                text_color=PALETTE["red"],
+            )
 
-    def select_folder(self):
-        folder = filedialog.askdirectory(
-            title="Select media folder"
+    def check_for_updates(self):
+        """Start an update check on a worker thread so the UI stays responsive."""
+        self.update_button.configure(state="disabled", text="...")
+        self.status_badge.configure(border_color=PALETTE["yellow"])
+        self.status_label.configure(
+            text="Checking for updates...",
+            text_color=PALETTE["yellow"],
         )
 
-        if folder:
-            self.selected_folder = folder
+        worker = threading.Thread(
+            target=self._check_for_updates_worker,
+            daemon=True,
+        )
+        worker.start()
 
-            self.folder_label.configure(
-                text=folder
+        self._poll_update_queue()
+
+    def _check_for_updates_worker(self):
+        """Runs on the worker thread: does the network call, then hands off."""
+        result = self.exiftool.check_for_update()
+        self.update_queue.put(result)
+
+    def _poll_update_queue(self):
+        """Runs on the UI thread: collects worker results and updates widgets."""
+        try:
+            result = self.update_queue.get_nowait()
+        except queue.Empty:
+            # Nothing ready yet; check again shortly.
+            self.after(150, self._poll_update_queue)
+            return
+
+        self.update_button.configure(state="normal", text="\u2191")
+
+        if result["up_to_date"] is True:
+            self.status_badge.configure(border_color=PALETTE["green"])
+            self.status_label.configure(
+                text=f"ExifTool connected | Version {result['local_version']} \u2713",
+                text_color=PALETTE["green"],
+            )
+        elif result["up_to_date"] is False:
+            self.status_badge.configure(border_color=PALETTE["yellow"])
+            self.status_label.configure(
+                text=f"Update available: {result['local_version']} \u2192 {result['latest_version']}",
+                text_color=PALETTE["yellow"],
+            )
+        else:
+            self.status_badge.configure(border_color=PALETTE["border"])
+            self.status_label.configure(
+                text="Update check failed",
+                text_color=PALETTE["red"],
             )
