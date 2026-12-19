@@ -19,6 +19,7 @@ from config import (
     PAGE_TITLES,
 )
 from core.exiftool import ExifTool
+from ui.editor_panel import EditorPanel
 from ui.file_browser import FileBrowser
 from ui.metadata_panel import MetadataPanel
 from ui.sidebar import Sidebar
@@ -158,6 +159,7 @@ class MainWindow(ctk.CTk):
         self.pages: dict[str, ctk.CTkFrame] = {}
         self.file_browser = None
         self.metadata_panel = None
+        self.editor_panel = None
         self._explorer_body = None
         self._viewer_body = None
 
@@ -196,6 +198,9 @@ class MainWindow(ctk.CTk):
                 self._explorer_body = body
             elif key == "viewer":
                 self._viewer_body = body
+            elif key == "editor":
+                self.editor_panel = EditorPanel(body, self.exiftool)
+                self.editor_panel.pack(fill="both", expand=True)
             else:
                 placeholder = ctk.CTkLabel(
                     body,
@@ -240,6 +245,8 @@ class MainWindow(ctk.CTk):
         self.selected_file = file_info
         if self.metadata_panel is not None:
             self.metadata_panel.show_file(file_info)
+        if self.editor_panel is not None:
+            self.editor_panel.show_file(file_info)
         self.show_status(f"Selected {file_info.name}")
 
     # --- ExifTool status and updates -------------------------------------------

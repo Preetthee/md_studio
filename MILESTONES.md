@@ -17,7 +17,20 @@
 | 2 — File Explorer core | M3 | `core/scanner.py`, `ui/file_browser.py`, `config.py`, `ui/main_window.py` | **Implemented** |
 | 3 — Metadata engine | M2 completion + M4 core | `core/exiftool.py`, `core/metadata.py` | **Implemented** |
 | 4 — Metadata Viewer page | M4 UI | `ui/metadata_panel.py`, `ui/main_window.py` | **Implemented** |
-| 5+ — Editor, batch processing, verification, polish | M5–M8 | — | Detailed later, one at a time |
+| 5 — Metadata editor | M5 | `core/processor.py`, `ui/editor_panel.py`, `ui/main_window.py` | **Implemented** |
+| 6+ — Batch processing, verification, polish | M6–M8 | — | Detailed later, one at a time |
+
+Phase 5 notes (implemented, verified):
+- `core/processor.py`: `FilePlan`/`PlannedChange`, `build_plan`,
+  `build_exiftool_args` (UI source labels mapped to bare exiftool tags),
+  `execute_dry_run` (fresh read, never writes).
+- `ui/editor_panel.py`: source dropdown (filesystem timestamp + embedded
+  fields present in the file), destination checkboxes for the four canonical
+  fields, live old -> new preview with the exact exiftool command, Validate
+  and Dry run buttons with issue reporting.
+- Editor loads automatically when a file is selected.
+- Verified: plan correctness, no-op and missing-destination detection,
+  dry run leaves file mtime unchanged, full UI flow with zero callback errors.
 
 Implementation notes (Phases 1–4, verified with smoke tests):
 
