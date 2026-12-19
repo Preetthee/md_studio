@@ -32,12 +32,15 @@ _POLL_MS = 120
 class MonitorPanel(ctk.CTkFrame):
     """Configure and observe a metadata batch over the Explorer's file list."""
 
-    def __init__(self, master, exiftool, files_provider, on_status=None):
+    def __init__(self, master, exiftool, files_provider, on_status=None,
+                 on_job_finished=None):
         super().__init__(master, fg_color="transparent")
         self.exiftool = exiftool
         # Callable returning list[FileInfo] for the currently loaded folder.
         self.files_provider = files_provider
         self.on_status = on_status
+        # Called with the finished-job summary dict (history recording).
+        self.on_job_finished = on_job_finished
 
         self.source_var = ctk.StringVar(value=FILE_MODIFY_SOURCE)
         # Default matches the project's original workflow: every embedded
@@ -322,6 +325,13 @@ class MonitorPanel(ctk.CTkFrame):
         self.processor = None
         self._set_controls(running=False)
         self.progress_bar.set(1.0)
+
+        if self.on_job_finished is not None:
+            try:
+                self.on_job_finished(dict(summary))
+            except Exception:
+                # History must never break the monitor display.
+                self._log("Could not record this job in History.")
 
         counts = summary["counts"]
         if summary["cancelled"]:

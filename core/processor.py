@@ -212,6 +212,7 @@ class BatchProcessor:
         pause_event: "threading.Event | None" = None,
         cancel_event: "threading.Event | None" = None,
         file_timeout: int = 120,
+        verify: bool = True,
     ):
         self.exiftool = exiftool
         self.job = job
@@ -219,6 +220,7 @@ class BatchProcessor:
         self.pause_event = pause_event or threading.Event()
         self.cancel_event = cancel_event or threading.Event()
         self.file_timeout = file_timeout
+        self.verify = verify
 
     # --- controls -------------------------------------------------------------
 
@@ -261,6 +263,18 @@ class BatchProcessor:
         outcome = self.exiftool.execute_command(args, timeout=self.file_timeout)
         if outcome.ok:
             count = sum(1 for change in plan.changes if change.changes_value)
+            if self.verify:
+                # Safety rule: verify changes by reading metadata again.
+                from core.verifier import verify_file
+
+                verification = verify_file(self.exiftool, file_info.path, plan)
+                if verification.ok:
+                    return result(COMPLETED, f"Applied {count} tag(s), verified.")
+                bad = ", ".join(f.tag for f in verification.mismatches)
+                return result(
+                    FAILED,
+                    f"Applied {count} tag(s) but verification failed: {bad}",
+                )
             return result(COMPLETED, f"Applied {count} tag(s).")
 
         detail = outcome.stderr.strip() or f"ExifTool exited with code {outcome.returncode}."
@@ -312,7 +326,10 @@ class BatchProcessor:
             "processed": processed,
             "counts": counts,
             "cancelled": cancelled,
-            "elapsed": time.perf_counter() - start,
+            "elapsed": round(time.perf_counter() - start, 1),
+            "source_tag": self.job.source_tag,
+            "destinations": list(self.job.destinations),
+            "files": [item.name for item in self.job.files],
         }
         self.events.put({"kind": "finished", "summary": summary})
         return summary

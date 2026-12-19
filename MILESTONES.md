@@ -19,7 +19,27 @@
 | 4 — Metadata Viewer page | M4 UI | `ui/metadata_panel.py`, `ui/main_window.py` | **Implemented** |
 | 5 — Metadata editor | M5 | `core/processor.py`, `ui/editor_panel.py`, `ui/main_window.py` | **Implemented** |
 | 6 — Processing engine | M6 | `core/processor.py`, `ui/monitor_panel.py`, `ui/file_browser.py`, `ui/main_window.py` | **Implemented** |
-| 7+ — Verification, history, polish | M7–M8 | — | Detailed later, one at a time |
+| 7 — Verification and history | M7 | `core/verifier.py`, `utils/logger.py`, `ui/history_panel.py`, `core/processor.py`, `ui/monitor_panel.py`, `ui/main_window.py`, `main.py` | **Implemented** |
+| 8 — Polish | M8 | — | Detailed later |
+
+Phase 7 notes (implemented, verified):
+- `core/verifier.py`: `verify_file` re-reads after write and compares each
+  destination against its expected new value (rounding-tolerant);
+  `compare_before_after` diffs two normalized timestamp dicts.
+- Batch engine verifies every successful write by default; mismatched tags
+  turn the file result into FAILED with the offending tag names.
+- `utils/logger.py`: rotating app log under `logs/`, persistent job history
+  (`logs/history.json`, capped at 100 jobs, gitignored), and plain-text
+  report export. All history functions degrade gracefully on IO errors.
+- `ui/history_panel.py`: job list (newest first) with state, source ->
+  destinations, counts, elapsed, and file names; Refresh / Export report /
+  Clear controls.
+- Finished batches are recorded automatically via MonitorPanel's
+  `on_job_finished` callback; an open History page refreshes live.
+- Verified: verification messages on real writes, mismatch detection,
+  before/after comparison, history round-trip + export, full UI flow
+  (batch -> history recording -> History page display) with zero callback
+  errors.
 
 Phase 6 notes (implemented, verified):
 - `core/processor.py`: `BatchJob`/`FileResult`/`BatchProcessor` — worker-thread

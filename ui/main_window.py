@@ -21,9 +21,11 @@ from config import (
 from core.exiftool import ExifTool
 from ui.editor_panel import EditorPanel
 from ui.file_browser import FileBrowser
+from ui.history_panel import HistoryPanel
 from ui.metadata_panel import MetadataPanel
 from ui.monitor_panel import MonitorPanel
 from ui.sidebar import Sidebar
+from utils import logger
 from utils.icons import load_icon
 
 
@@ -162,6 +164,7 @@ class MainWindow(ctk.CTk):
         self.metadata_panel = None
         self.editor_panel = None
         self.monitor_panel = None
+        self.history_panel = None
         self._explorer_body = None
         self._viewer_body = None
 
@@ -209,8 +212,12 @@ class MainWindow(ctk.CTk):
                     self.exiftool,
                     files_provider=lambda: self.file_browser.files,
                     on_status=self.show_status,
+                    on_job_finished=self._record_job,
                 )
                 self.monitor_panel.pack(fill="both", expand=True)
+            elif key == "history":
+                self.history_panel = HistoryPanel(body)
+                self.history_panel.pack(fill="both", expand=True)
             else:
                 placeholder = ctk.CTkLabel(
                     body,
@@ -258,6 +265,23 @@ class MainWindow(ctk.CTk):
         if self.editor_panel is not None:
             self.editor_panel.show_file(file_info)
         self.show_status(f"Selected {file_info.name}")
+
+    def _record_job(self, summary: dict):
+        """Persist a finished batch summary so the History page can show it."""
+        record = logger.record_result({
+            "source_tag": summary.get("source_tag"),
+            "destinations": summary.get("destinations", []),
+            "total": summary.get("total", 0),
+            "processed": summary.get("processed", 0),
+            "counts": summary.get("counts", {}),
+            "cancelled": summary.get("cancelled", False),
+            "elapsed": summary.get("elapsed", 0),
+            "files": summary.get("files", []),
+        })
+        # Keep an open History page in sync.
+        if self.history_panel is not None:
+            self.history_panel.refresh()
+        logger.info("Job %s recorded", record.get("id"))
 
     # --- ExifTool status and updates -------------------------------------------
 
