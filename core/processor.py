@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from core.capabilities import format_label, writable_timestamp_tags
 from core.metadata import TIMESTAMP_FIELDS, get_timestamp_fields, read_metadata
 
 # Per-file outcome statuses.
@@ -253,9 +254,30 @@ class BatchProcessor:
         if not self.job.destinations:
             return result(FAILED, "No destination tags selected.")
 
+        # Per-format writability: some containers have no home for a
+        # destination tag (e.g. MediaCreateDate in PNG/JPEG), so filter
+        # destinations before planning. Verification then only checks
+        # what a write can actually deliver, and the result message
+        # reports the dropped tags honestly.
+        writable = writable_timestamp_tags(file_info.extension)
+        destinations = [t for t in self.job.destinations if t in writable]
+        unsupported = [t for t in self.job.destinations if t not in writable]
+        skipped_note = (
+            f" {', '.join(unsupported)} not writable in "
+            f"{format_label(file_info.extension)}."
+            if unsupported else ""
+        )
+
+        if not destinations:
+            return result(
+                SKIPPED,
+                f"No selected destination tag is writable in "
+                f"{format_label(file_info.extension)} files.",
+            )
+
         timestamps = get_timestamp_fields(read_metadata(self.engine, file_info.path))
         plan = build_plan(file_info, timestamps, self.job.source_tag,
-                          self.job.destinations)
+                          destinations)
 
         if any(issue.startswith("Source") for issue in plan.issues):
             return result(SKIPPED, plan.issues[0])
@@ -271,9 +293,8 @@ class BatchProcessor:
             except OSError as error:
                 return result(FAILED, f"Backup copy failed: {error}")
 
-        args = build_exiftool_args(
-            self.job.source_tag, self.job.destinations, file_info.path
-        )
+        args = build_exiftool_args(self.job.source_tag, destinations,
+                                   file_info.path)
         outcome = self.engine.execute_command(args, timeout=self.file_timeout)
         if outcome.ok:
             count = sum(1 for change in plan.changes if change.changes_value)
@@ -283,13 +304,16 @@ class BatchProcessor:
 
                 verification = verify_file(self.engine, file_info.path, plan)
                 if verification.ok:
-                    return result(COMPLETED, f"Applied {count} tag(s), verified.")
+                    return result(
+                        COMPLETED, f"Applied {count} tag(s), verified.{skipped_note}"
+                    )
                 bad = ", ".join(f.tag for f in verification.mismatches)
                 return result(
                     FAILED,
-                    f"Applied {count} tag(s) but verification failed: {bad}",
+                    f"Applied {count} tag(s) but verification failed: {bad}."
+                    f"{skipped_note}",
                 )
-            return result(COMPLETED, f"Applied {count} tag(s).")
+            return result(COMPLETED, f"Applied {count} tag(s).{skipped_note}")
 
         detail = outcome.stderr.strip() or f"ExifTool exited with code {outcome.returncode}."
         return result(FAILED, detail)

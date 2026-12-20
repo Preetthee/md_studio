@@ -12,6 +12,7 @@ selected file immediately. Long operations stay off the UI thread.
 import customtkinter as ctk
 
 from config import PALETTE
+from core.capabilities import format_label, writable_timestamp_tags
 from core.metadata import TIMESTAMP_FIELDS, get_timestamp_fields, read_metadata
 from core.processor import (
     FILE_MODIFY_SOURCE,
@@ -33,6 +34,7 @@ class EditorPanel(ctk.CTkFrame):
 
         self.source_var = ctk.StringVar(value=FILE_MODIFY_SOURCE)
         self.dest_vars = {tag: ctk.BooleanVar(value=False) for tag in TIMESTAMP_FIELDS}
+        self.dest_checks: dict = {}
 
         self.source_menu = None
         self.preview_frame = None
@@ -87,6 +89,7 @@ class EditorPanel(ctk.CTkFrame):
                 text_color=PALETTE["text_muted"],
             )
             check.pack(side="left", padx=10)
+            self.dest_checks[tag] = check
 
         self.preview_frame = ctk.CTkFrame(card, fg_color="transparent")
         self.preview_frame.pack(fill="both", expand=True, padx=16, pady=(4, 8))
@@ -125,6 +128,17 @@ class EditorPanel(ctk.CTkFrame):
 
         # Source options: the filesystem timestamp plus embedded fields
         # that actually carry a value in this file.
+        # Grey out destinations this format cannot store (e.g.
+        # MediaCreateDate in PNG/JPEG) so unsupported targets are
+        # visible up front instead of failing verification later.
+        writable = writable_timestamp_tags(file_info.extension)
+        for tag, check in self.dest_checks.items():
+            if tag in writable:
+                check.configure(state="normal")
+            else:
+                self.dest_vars[tag].set(False)
+                check.configure(state="disabled")
+
         options = [FILE_MODIFY_SOURCE]
         options += [tag for tag in TIMESTAMP_FIELDS if self.timestamps.get(tag)]
         self.source_menu.configure(values=options)

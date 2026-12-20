@@ -23,6 +23,28 @@
 | 8 — Polish | M8 | `config.py`, `utils/settings.py`, `utils/icons.py`, `ui/settings_panel.py`, `ui/main_window.py`, `ui/file_browser.py`, `core/exiftool.py`, `utils/logger.py`, `scripts/build_exe.ps1` | **Implemented** |
 | A — Engine seam & rename | Dual-engine plan A | `core/engines/*`, `core/metadata.py`, `core/processor.py`, `core/verifier.py`, `utils/settings.py`, `ui/*`, `config.py`, `scripts/build_exe.ps1` | **Implemented** |
 
+Phase A follow-up notes (implemented, verified) — PNG/MediaCreateDate:
+- Root cause of the all-PNG "verification failed: MediaCreateDate" batch:
+  the PNG/JPEG containers have no home for MediaCreateDate (a QuickTime-
+  family tag). ExifTool exits 0 without writing it, so re-read verification
+  correctly reported a mismatch — every PNG failed, by design of the check,
+  not at random. Verified empirically on real files (exiftool 13.64).
+- `core/capabilities.py`: per-format writability table (`UNWRITABLE_TAGS`,
+  `writable_timestamp_tags`, `format_label`). PNG/JPEG/JPEG drop
+  MediaCreateDate; unknown formats stay fully writable so nothing
+  regresses. Format facts, engine-independent.
+- `BatchProcessor.process_file` now filters destinations per file before
+  planning: unsupported tags are dropped, never planned, backed up for, or
+  verified; the result message reports them honestly ("... verified.
+  MediaCreateDate not writable in PNG."). If no destination is writable at
+  all, the file is SKIPPED without touching it (no backup either).
+- Editor: destination checkboxes for unsupported tags are greyed out and
+  unchecked when a file is selected (`dest_checks` map), per the deferred
+  editor decision; re-enabled when a format that supports them is selected.
+- Verified: 18 automated checks (table facts, real PNG + JPEG batches with
+  all four destinations -> COMPLETED with skip note, repeat-run skips,
+  unsupported-only skip with no backup, editor greying) + launch smoke.
+
 Phase A notes (implemented, verified):
 - `core/engines/`: the engine seam. `base.py` defines the `MetadataEngine`
   interface and `ExecResult`; `exiftool_engine.py` holds the ExifTool logic
