@@ -114,12 +114,12 @@ class MainWindow(ctk.CTk):
         if logo_image is not None:
             self.logo_label = ctk.CTkLabel(self.header, image=logo_image, text="")
         else:
-            # Fallback: blue rounded square with a glyph, as before.
+            # Fallback: amber rounded square with a glyph, as before.
             self.logo_label = ctk.CTkLabel(
                 self.header,
                 text="\u25a6",
                 fg_color=PALETTE["accent"],
-                text_color="white",
+                text_color=PALETTE["on_accent"],
                 corner_radius=6,
                 width=30,
                 height=30,
@@ -156,8 +156,8 @@ class MainWindow(ctk.CTk):
             height=26,
             command=self._apply_update,
             fg_color=PALETTE["yellow"],
-            hover_color="#e0b40e",
-            text_color="#1a2333",
+            hover_color="#dfb51e",
+            text_color=PALETTE["on_accent"],
             font=("Segoe UI", 11, "bold"),
         )
 

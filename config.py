@@ -60,33 +60,40 @@ ICON_FILES = {
 ICONS = {name: str(ASSETS_DIR / filename) for name, filename in ICON_FILES.items()}
 
 # --- Color palette ---------------------------------------------------------
-# Dark theme matches the approved mockup; the light theme mirrors the same
-# semantic roles with adjusted contrast. Keys are identical in both.
+# Dark theme: "Charcoal & Amber" (owner-approved, C4). Neutral charcoal
+# greys keep photo colors unbiased; amber is the single accent, in the
+# spirit of DaVinci Resolve. The light theme mirrors the same semantic
+# roles with adjusted contrast (warm neutrals, darker amber). Keys are
+# identical in both.
 DARK_PALETTE = {
-    "bg": "#0e1420",           # window background
-    "sidebar": "#131a28",      # sidebar background
-    "card": "#1a2333",         # panel/card background
-    "border": "#2a3648",       # subtle borders and dividers
-    "accent": "#3b82f6",       # primary blue accent
-    "text": "#e6eaf2",         # primary text
-    "text_muted": "#8b96a8",   # secondary text
-    "green": "#4ade80",
-    "yellow": "#facc15",
-    "red": "#f87171",
-    "warn_bg": "#3a3116",      # row highlight for timestamp mismatches
+    "bg": "#17181c",           # window background
+    "sidebar": "#101114",      # sidebar background
+    "card": "#212228",         # panel/card background
+    "border": "#32343d",       # subtle borders and dividers
+    "accent": "#f0a500",       # primary amber accent
+    "accent_hover": "#cf8e00", # darker amber for hover states
+    "on_accent": "#161719",    # text drawn on top of the accent
+    "text": "#e8e8ea",         # primary text
+    "text_muted": "#9497a0",   # secondary text
+    "green": "#43d17c",
+    "yellow": "#f5c542",
+    "red": "#ef6a5f",
+    "warn_bg": "#3a3014",      # row highlight for timestamp mismatches
 }
 
 LIGHT_PALETTE = {
-    "bg": "#f2f5f9",
-    "sidebar": "#e4e9f1",
+    "bg": "#f7f5f1",
+    "sidebar": "#e9e5de",
     "card": "#ffffff",
-    "border": "#cbd5e1",
-    "accent": "#2563eb",
-    "text": "#1a2333",
-    "text_muted": "#5a6678",
-    "green": "#16a34a",
-    "yellow": "#b45309",
-    "red": "#dc2626",
+    "border": "#d8d2c9",
+    "accent": "#b45309",
+    "accent_hover": "#92400e",
+    "on_accent": "#ffffff",
+    "text": "#26211c",
+    "text_muted": "#6d6459",
+    "green": "#15803d",
+    "yellow": "#a16207",
+    "red": "#b91c1c",
     "warn_bg": "#fdf3d0",
 }
 

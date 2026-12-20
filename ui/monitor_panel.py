@@ -118,8 +118,8 @@ class MonitorPanel(ctk.CTkFrame):
         self.start_button = ctk.CTkButton(
             actions, text="Start batch", width=110, height=32,
             command=self._start,
-            fg_color=PALETTE["accent"], hover_color="#2f6bcb",
-            text_color="white",
+            fg_color=PALETTE["accent"], hover_color=PALETTE["accent_hover"],
+            text_color=PALETTE["on_accent"],
         )
         self.start_button.pack(side="left")
 

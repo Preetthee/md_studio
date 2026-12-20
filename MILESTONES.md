@@ -25,7 +25,7 @@
 | C1 — Quick UX wins | Owner feedback 1, 3, 8 | `ui/monitor_panel.py`, `ui/settings_panel.py`, `ui/main_window.py`, `core/engines/*` | **Implemented** |
 | C2 — Explorer performance | Owner feedback 2, 5 (partial) | `ui/file_browser.py` | **Implemented** |
 | C3 — Explorer info + viewer merge | Owner feedback 4, 5 | `ui/file_browser.py`, `ui/metadata_panel.py`, `config.py`, `ui/main_window.py`, `utils/settings.py` | **Implemented** |
-| C4 — Color scheme redesign | Owner feedback 6 | `config.py` | Planned |
+| C4 — Color scheme redesign | Owner feedback 6 | `config.py`, `ui/*` | **Implemented** |
 | C5 — Dashboard | Owner feedback 7 | `ui/dashboard_panel.py`, `ui/main_window.py` | Planned |
 
 ## Phase C — UX and performance overhaul (owner feedback 2026-12-20)
@@ -56,6 +56,14 @@ Phase C implementation notes (C1–C3, implemented and verified):
   generated and applied, selection survives re-render and mode switches,
   scroll re-render, resize, empty folder) + C1/C2 regression suite, zero
   callback errors.
+- C4: owner-approved "Charcoal & Amber" palette (DaVinci-style) replaces the
+  blue theme in `config.py` — neutral charcoal greys, amber accent. New
+  `accent_hover` and `on_accent` palette keys replace hardcoded hover blues
+  and white-on-accent text (monitor Start, Explorer Browse, header Update
+  button, logo fallback); Explorer scrollbar picks up palette colors instead
+  of CTk's default blue. Light theme re-tuned to matching warm neutrals with
+  the same semantic roles. Three exact-hex mockups were rendered and shown
+  before committing.
 
 Owner-reported issues, prioritized by impact:
 

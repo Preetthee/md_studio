@@ -167,7 +167,8 @@ class FileBrowser(ctk.CTkFrame):
             height=30,
             corner_radius=8,
             fg_color=PALETTE["accent"],
-            hover_color="#2f6fd4",
+            hover_color=PALETTE["accent_hover"],
+            text_color=PALETTE["on_accent"],
             command=self._browse,
         )
         browse_button.pack(side="right")
@@ -234,6 +235,9 @@ class FileBrowser(ctk.CTkFrame):
         )
         self.list_scroll = ctk.CTkScrollbar(
             container, command=self.list_canvas.yview,
+            fg_color="transparent",
+            button_color=PALETTE["border"],
+            button_hover_color=PALETTE["accent"],
         )
         self.list_canvas.configure(yscrollcommand=self._on_scroll_set)
 
