@@ -19,7 +19,7 @@ from config import (
     PAGE_TITLES,
     apply_theme,
 )
-from core.exiftool import ExifTool
+from core.engines import create_engine
 from ui.editor_panel import EditorPanel
 from ui.file_browser import FileBrowser
 from ui.history_panel import HistoryPanel
@@ -51,23 +51,26 @@ class MainWindow(ctk.CTk):
         self.minsize(850, 550)
         self.configure(fg_color=PALETTE["bg"])
 
-        self.exiftool = ExifTool()
-
         # Thread-safe channel for worker -> UI updates.
         self.update_queue = queue.Queue()
 
         self.selected_file = None
 
-        # Persistent preferences drive the initial theme and scan default.
+        # Persistent preferences drive the initial theme, scan default, and
+        # the metadata engine selected in Settings.
         self.settings = load_settings()
         apply_theme(self.settings["appearance"])
+
+        # The selected engine; all panels and core code use it through the
+        # core.engines.MetadataEngine contract only.
+        self.engine = create_engine(self.settings["metadata_engine"])
 
         # Route unexpected callback errors to the log and status bar.
         self.report_callback_exception = self._on_callback_error
 
         self.create_layout()
         self.bind_shortcuts()
-        self.check_exiftool()
+        self.refresh_engine_status()
 
     def destroy(self):
         """Destroy the window and release the icon interpreter binding.
@@ -128,7 +131,7 @@ class MainWindow(ctk.CTk):
         )
         self.update_button.pack(side="right", padx=(0, 8), pady=10)
 
-        # ExifTool status badge: bordered frame with a label inside.
+        # Engine status badge: bordered frame with a label inside.
         self.status_badge = ctk.CTkFrame(
             self.header,
             fg_color="transparent",
@@ -140,7 +143,7 @@ class MainWindow(ctk.CTk):
 
         self.status_label = ctk.CTkLabel(
             self.status_badge,
-            text="Checking ExifTool...",
+            text="Checking engine...",
             text_color=PALETTE["text_muted"],
             font=("Segoe UI", 11),
         )
@@ -231,12 +234,12 @@ class MainWindow(ctk.CTk):
             elif key == "viewer":
                 self._viewer_body = body
             elif key == "editor":
-                self.editor_panel = EditorPanel(body, self.exiftool)
+                self.editor_panel = EditorPanel(body, self.engine)
                 self.editor_panel.pack(fill="both", expand=True)
             elif key == "monitor":
                 self.monitor_panel = MonitorPanel(
                     body,
-                    self.exiftool,
+                    self.engine,
                     files_provider=lambda: self.file_browser.files,
                     on_status=self.show_status,
                     on_job_finished=self._record_job,
@@ -247,7 +250,9 @@ class MainWindow(ctk.CTk):
                 self.history_panel.pack(fill="both", expand=True)
             elif key == "settings":
                 self.settings_panel = SettingsPanel(
-                    body, on_theme_change=self._rebuild_ui
+                    body,
+                    on_theme_change=self._rebuild_ui,
+                    on_engine_change=self._apply_engine_change,
                 )
                 self.settings_panel.pack(fill="both", expand=True)
             else:
@@ -261,7 +266,7 @@ class MainWindow(ctk.CTk):
         # One shared metadata panel, placed by _place_metadata_panel:
         # compact under the file list on the Explorer page, or full-page
         # on the Metadata Viewer page.
-        self.metadata_panel = MetadataPanel(self, self.exiftool, compact=True)
+        self.metadata_panel = MetadataPanel(self, self.engine, compact=True)
 
     # --- navigation and status --------------------------------------------------
 
@@ -277,9 +282,10 @@ class MainWindow(ctk.CTk):
         """Destroy every widget and rebuild with the current palette.
 
         Used after a theme switch: widget colors are captured at build time,
-        so rebuilding is the reliable way to apply a new palette. The ExifTool
-        instance and saved settings survive; transient state (selection,
-        in-flight panels) is reset.
+        so rebuilding is the reliable way to apply a new palette. The saved
+        settings survive; transient state (selection, in-flight panels) is
+        reset. The engine instance itself persists unless _apply_engine_change
+        swapped it before calling this.
         """
         for child in self.winfo_children():
             child.destroy()
@@ -300,7 +306,19 @@ class MainWindow(ctk.CTk):
         apply_theme(self.settings["appearance"])
 
         self.create_layout()
-        self.check_exiftool()
+        self.refresh_engine_status()
+
+    def _apply_engine_change(self):
+        """The Settings page changed the engine: swap it in, then rebuild.
+
+        Panels capture the engine at build time, so a rebuild is required
+        for the new engine to be used everywhere.
+        """
+        settings = load_settings()
+        if settings["metadata_engine"] != self.engine.name:
+            self.engine = create_engine(settings["metadata_engine"])
+            logger.info("Metadata engine switched to %s", self.engine.name)
+        self._rebuild_ui()
 
     def _on_callback_error(self, exc_type, exc_value, exc_tb):
         """Global handler: log the traceback, surface a short status message."""
@@ -366,20 +384,21 @@ class MainWindow(ctk.CTk):
             self.history_panel.refresh()
         logger.info("Job %s recorded", record.get("id"))
 
-    # --- ExifTool status and updates -------------------------------------------
+    # --- Engine status and updates ---------------------------------------------
 
-    def check_exiftool(self):
-        if self.exiftool.is_available():
-            version = self.exiftool.get_version()
+    def refresh_engine_status(self):
+        """Show the selected engine's availability and version in the badge."""
+        if self.engine.is_available():
+            version = self.engine.get_version()
             self.status_badge.configure(border_color=PALETTE["green"])
             self.status_label.configure(
-                text=f"ExifTool connected | Version {version}",
+                text=f"{self.engine.label} connected | Version {version}",
                 text_color=PALETTE["green"],
             )
         else:
             self.status_badge.configure(border_color=PALETTE["red"])
             self.status_label.configure(
-                text="ExifTool not found",
+                text=f"{self.engine.label} not found",
                 text_color=PALETTE["red"],
             )
 
@@ -402,7 +421,7 @@ class MainWindow(ctk.CTk):
 
     def _check_for_updates_worker(self):
         """Runs on the worker thread: does the network call, then hands off."""
-        result = self.exiftool.check_for_update()
+        result = self.engine.check_for_update()
         self.update_queue.put(result)
 
     def _poll_update_queue(self):
@@ -420,7 +439,7 @@ class MainWindow(ctk.CTk):
         if result["up_to_date"] is True:
             self.status_badge.configure(border_color=PALETTE["green"])
             self.status_label.configure(
-                text=f"ExifTool connected | Version {result['local_version']} \u2713",
+                text=f"{self.engine.label} connected | Version {result['local_version']} \u2713",
                 text_color=PALETTE["green"],
             )
         elif result["up_to_date"] is False:

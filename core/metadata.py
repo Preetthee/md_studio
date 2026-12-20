@@ -1,12 +1,12 @@
-"""Read and interpret ExifTool metadata; expose normalized timestamp fields.
+"""Read and interpret engine metadata; expose normalized timestamp fields.
 
-Pure logic only — no UI imports. The ExifTool instance is injected so tests
-can stub it out.
+Pure logic only — no UI imports. The engine (core.engines.MetadataEngine) is
+injected so tests can stub it out and any engine implementation works.
 """
 
 from datetime import datetime
 
-# The four canonical date fields MetaStudio cares about.
+# The four canonical date fields MD Studio cares about.
 TIMESTAMP_FIELDS = ("DateTimeOriginal", "CreateDate", "ModifyDate", "MediaCreateDate")
 
 # Tag groups searched first, in this precedence order. A photo's EXIF date
@@ -18,13 +18,13 @@ PREFERRED_GROUPS = ("EXIF", "QuickTime", "XMP")
 _EMBEDDED_DATE_FORMATS = ("%Y:%m:%d %H:%M:%S%z", "%Y:%m:%d %H:%M:%S")
 
 
-def read_metadata(exiftool, path) -> dict:
-    """Read one file's metadata via the injected ExifTool instance.
+def read_metadata(engine, path) -> dict:
+    """Read one file's metadata via the injected engine.
 
     Returns a dict keyed by tag group (e.g. {"EXIF": {...}, "QuickTime":
     {...}}), or {} when the file cannot be read. Never raises.
     """
-    return exiftool.read_metadata_json(path)
+    return engine.read_metadata_json(path)
 
 
 def get_timestamp_fields(meta: dict) -> dict:

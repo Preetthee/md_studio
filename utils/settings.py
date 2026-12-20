@@ -8,12 +8,15 @@ file simply yields defaults instead of an error. No UI imports.
 import json
 
 from config import DATA_DIR
+from core.engines import ENGINE_NAMES
 
 SETTINGS_PATH = DATA_DIR / "settings.json"
 
 DEFAULTS = {
-    "appearance": "dark",        # "dark" or "light"
-    "recursive_scan": False,     # default for the Explorer recursive toggle
+    "appearance": "dark",           # "dark" or "light"
+    "recursive_scan": False,        # default for the Explorer recursive toggle
+    "metadata_engine": "exiftool",  # engine key; must be in ENGINE_NAMES
+    "backup_before_write": True,    # one-time .bak copy before first modification
 }
 
 
@@ -28,6 +31,10 @@ def load_settings() -> dict:
                 if key == "appearance" and value in ("dark", "light"):
                     settings[key] = value
                 elif key == "recursive_scan" and isinstance(value, bool):
+                    settings[key] = value
+                elif key == "metadata_engine" and value in ENGINE_NAMES:
+                    settings[key] = value
+                elif key == "backup_before_write" and isinstance(value, bool):
                     settings[key] = value
     except (OSError, json.JSONDecodeError):
         pass

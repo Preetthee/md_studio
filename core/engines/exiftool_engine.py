@@ -1,31 +1,31 @@
-import subprocess
-import shutil
-import re
+"""ExifTool metadata engine (Phase A).
+
+The original ExifTool integration, moved verbatim from core/exiftool.py
+behind the MetadataEngine interface. Behavior is unchanged: bundled
+tools/exiftool.exe is preferred, with a system-wide exiftool on PATH as
+fallback, plus the upstream version check used by the header badge.
+"""
+
 import json
+import re
+import shutil
+import subprocess
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
-from pathlib import Path
 
 from config import APP_DIR
+
+from core.engines.base import ExecResult, MetadataEngine
 
 LATEST_VERSION_URL = "https://exiftool.org/"
 
 
-@dataclass(frozen=True)
-class ExecResult:
-    """Outcome of one ExifTool invocation."""
+class ExifToolEngine(MetadataEngine):
+    """Metadata engine backed by the ExifTool executable."""
 
-    returncode: int
-    stdout: str
-    stderr: str
+    name = "exiftool"
+    label = "ExifTool"
 
-    @property
-    def ok(self) -> bool:
-        return self.returncode == 0
-
-
-class ExifTool:
     def __init__(self):
         # Bundled copy first (works when frozen by PyInstaller), then PATH.
         local_exiftool = APP_DIR / "tools" / "exiftool.exe"
@@ -86,7 +86,7 @@ class ExifTool:
         try:
             request = urllib.request.Request(
                 LATEST_VERSION_URL,
-                headers={"User-Agent": "MetaStudio"},
+                headers={"User-Agent": "MD Studio"},
             )
             with urllib.request.urlopen(request, timeout=10) as response:
                 html = response.read().decode("utf-8", errors="replace")

@@ -1,4 +1,4 @@
-# MetaStudio — Milestone Plan (Mentor Mode)
+# MD Studio — Milestone Plan (Mentor Mode)
 
 > Working document. The owner implements each phase; the assistant provides
 > specs, reviews code, and helps debug. Move to the next phase only after
@@ -21,6 +21,36 @@
 | 6 — Processing engine | M6 | `core/processor.py`, `ui/monitor_panel.py`, `ui/file_browser.py`, `ui/main_window.py` | **Implemented** |
 | 7 — Verification and history | M7 | `core/verifier.py`, `utils/logger.py`, `ui/history_panel.py`, `core/processor.py`, `ui/monitor_panel.py`, `ui/main_window.py`, `main.py` | **Implemented** |
 | 8 — Polish | M8 | `config.py`, `utils/settings.py`, `utils/icons.py`, `ui/settings_panel.py`, `ui/main_window.py`, `ui/file_browser.py`, `core/exiftool.py`, `utils/logger.py`, `scripts/build_exe.ps1` | **Implemented** |
+| A — Engine seam & rename | Dual-engine plan A | `core/engines/*`, `core/metadata.py`, `core/processor.py`, `core/verifier.py`, `utils/settings.py`, `ui/*`, `config.py`, `scripts/build_exe.ps1` | **Implemented** |
+
+Phase A notes (implemented, verified):
+- `core/engines/`: the engine seam. `base.py` defines the `MetadataEngine`
+  interface and `ExecResult`; `exiftool_engine.py` holds the ExifTool logic
+  moved verbatim from `core/exiftool.py` (now deleted) as `ExifToolEngine`;
+  `__init__.py` exposes `create_engine(name)`, `ENGINE_NAMES`, and
+  `ENGINE_LABELS` — the single factory the UI uses.
+- Engine injection everywhere: `core/metadata.py`, `core/processor.py`,
+  `core/verifier.py`, and all panels now receive engine instances and use
+  only the interface. ExifTool remains the default engine; behaviour is
+  unchanged.
+- Backup-before-write: `BatchProcessor` makes a one-time `.bak` copy beside
+  the original (via `copy2`) before the first modification of a file; an
+  existing backup is never overwritten. Controlled by the
+  `backup_before_write` setting (on by default). Backup failure fails that
+  file with a clear message.
+- Settings: new `metadata_engine` and `backup_before_write` keys with
+  validation and default fallback; Settings page gains an engine dropdown
+  and backup checkbox. Switching the engine swaps it live and rebuilds the
+  UI (`MainWindow._apply_engine_change`).
+- Rename: "MetaStudio" → "MD Studio" — `config.APP_NAME` (window title),
+  `scripts/build_exe.ps1` (`dist\MD Studio\MD Studio.exe`), history-report
+  header. The ExifTool badge and update button stay and now display the
+  selected engine's label; the update check goes through the engine.
+- Verified: 27 automated checks (factory + interface, unknown-engine guard,
+  real-file reads, settings round-trip and corrupt-value fallback, backup
+  created / not overwritten / skipped when disabled / skipped on no-change,
+  window title, engine-change wiring) plus a live launch smoke test with
+  zero callback errors.
 
 Phase 8 notes (implemented, verified):
 - `config.py`: dual palettes (`DARK_PALETTE`/`LIGHT_PALETTE`) with

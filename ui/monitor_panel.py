@@ -3,7 +3,7 @@
 Job controls (source/destination selection), a live progress display, and
 an activity log. The batch runs on a worker thread via core.processor.
 BatchProcessor; this page only renders events drained from a queue, so the
-UI thread never touches ExifTool.
+UI thread never touches the metadata engine.
 
 Progress is file-level only: a processed-file count is honest, byte-level
 progress is not claimed (ExifTool does not reliably report rewritten bytes).
@@ -25,6 +25,7 @@ from core.processor import (
     BatchJob,
     BatchProcessor,
 )
+from utils.settings import load_settings
 
 _POLL_MS = 120
 
@@ -32,10 +33,10 @@ _POLL_MS = 120
 class MonitorPanel(ctk.CTkFrame):
     """Configure and observe a metadata batch over the Explorer's file list."""
 
-    def __init__(self, master, exiftool, files_provider, on_status=None,
+    def __init__(self, master, engine, files_provider, on_status=None,
                  on_job_finished=None):
         super().__init__(master, fg_color="transparent")
-        self.exiftool = exiftool
+        self.engine = engine
         # Callable returning list[FileInfo] for the currently loaded folder.
         self.files_provider = files_provider
         self.on_status = on_status
@@ -207,7 +208,8 @@ class MonitorPanel(ctk.CTkFrame):
                        destinations=destinations)
         self.events = queue.Queue()
         self.processor = BatchProcessor(
-            exiftool=self.exiftool, job=job, events=self.events,
+            engine=self.engine, job=job, events=self.events,
+            backup=bool(load_settings().get("backup_before_write", True)),
         )
 
         self.running = True

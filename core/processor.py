@@ -4,10 +4,14 @@ Pure logic only — no UI imports. Plans describe old -> new values for each
 destination tag *without touching the file*; BatchProcessor applies them on
 a worker thread and reports progress through a queue.Queue so the UI stays
 responsive. Pause and cancel are only honoured at file boundaries, so a
-cancelled run never leaves a file mid-write.
+cancelled run never leaves a file mid-write. The engine is injected through
+the core.engines.MetadataEngine contract (Phase A), and — when the
+backup_before_write setting is on — a one-time .bak copy is made before the
+first modification of each file.
 """
 
 import queue
+import shutil
 import threading
 import time
 from dataclasses import dataclass, field
@@ -154,13 +158,13 @@ def build_plan(file_info, timestamps: dict, source_tag: str, destinations) -> Fi
     return plan
 
 
-def execute_dry_run(exiftool, file_info, source_tag: str, destinations) -> FilePlan:
+def execute_dry_run(engine, file_info, source_tag: str, destinations) -> FilePlan:
     """Re-read the file from disk and build its plan. Nothing is written.
 
     Re-reading (instead of reusing cached timestamps) makes the dry run
     reflect the file's true current state.
     """
-    timestamps = get_timestamp_fields(read_metadata(exiftool, file_info.path))
+    timestamps = get_timestamp_fields(read_metadata(engine, file_info.path))
     return build_plan(file_info, timestamps, source_tag, destinations)
 
 
@@ -194,7 +198,7 @@ class BatchProcessor:
     """Run a BatchJob on a worker thread and report progress via a queue.
 
     All control happens at file boundaries: pause stops *between* files,
-    cancel stops before the next file starts, so ExifTool is never
+    cancel stops before the next file starts, so the engine is never
     interrupted mid-write and no file is left in an unknown state.
 
     Events placed on `events` (dicts, safe for queue transport):
@@ -206,21 +210,23 @@ class BatchProcessor:
 
     def __init__(
         self,
-        exiftool,
+        engine,
         job: BatchJob,
         events: "queue.Queue",
         pause_event: "threading.Event | None" = None,
         cancel_event: "threading.Event | None" = None,
         file_timeout: int = 120,
         verify: bool = True,
+        backup: bool = True,
     ):
-        self.exiftool = exiftool
+        self.engine = engine
         self.job = job
         self.events = events
         self.pause_event = pause_event or threading.Event()
         self.cancel_event = cancel_event or threading.Event()
         self.file_timeout = file_timeout
         self.verify = verify
+        self.backup = backup
 
     # --- controls -------------------------------------------------------------
 
@@ -247,7 +253,7 @@ class BatchProcessor:
         if not self.job.destinations:
             return result(FAILED, "No destination tags selected.")
 
-        timestamps = get_timestamp_fields(read_metadata(self.exiftool, file_info.path))
+        timestamps = get_timestamp_fields(read_metadata(self.engine, file_info.path))
         plan = build_plan(file_info, timestamps, self.job.source_tag,
                           self.job.destinations)
 
@@ -257,17 +263,25 @@ class BatchProcessor:
         if not plan.has_changes:
             return result(SKIPPED, "Destinations already match the source.")
 
+        # Backup-before-write (Phase A): one-time .bak copy beside the
+        # original, made only when this file will actually be modified.
+        if self.backup:
+            try:
+                self._ensure_backup(file_info.path)
+            except OSError as error:
+                return result(FAILED, f"Backup copy failed: {error}")
+
         args = build_exiftool_args(
             self.job.source_tag, self.job.destinations, file_info.path
         )
-        outcome = self.exiftool.execute_command(args, timeout=self.file_timeout)
+        outcome = self.engine.execute_command(args, timeout=self.file_timeout)
         if outcome.ok:
             count = sum(1 for change in plan.changes if change.changes_value)
             if self.verify:
                 # Safety rule: verify changes by reading metadata again.
                 from core.verifier import verify_file
 
-                verification = verify_file(self.exiftool, file_info.path, plan)
+                verification = verify_file(self.engine, file_info.path, plan)
                 if verification.ok:
                     return result(COMPLETED, f"Applied {count} tag(s), verified.")
                 bad = ", ".join(f.tag for f in verification.mismatches)
@@ -279,6 +293,21 @@ class BatchProcessor:
 
         detail = outcome.stderr.strip() or f"ExifTool exited with code {outcome.returncode}."
         return result(FAILED, detail)
+
+    @staticmethod
+    def _ensure_backup(path: Path) -> Path:
+        """Create the one-time .bak copy for `path`; never overwrite it.
+
+        An existing backup already holds the pre-edit state, so re-running
+        the job must not clobber it with partially edited data. copy2
+        preserves timestamps; raises OSError when the copy cannot be made
+        (e.g. disk full), which the caller reports as a failed file.
+        """
+        backup = Path(str(path) + ".bak")
+        if backup.exists():
+            return backup
+        shutil.copy2(path, backup)
+        return backup
 
     def run(self) -> dict:
         """Process every file in the job. Returns a summary dict.

@@ -3,7 +3,7 @@
 Filesystem values render instantly from FileInfo; embedded values are read
 on a worker thread and posted back through a queue. Only this class's UI
 thread touches widgets. Mismatched timestamps are highlighted in yellow —
-the core problem MetaStudio exists to solve.
+the core problem MD Studio exists to solve.
 """
 
 import queue
@@ -22,9 +22,9 @@ EMBEDDED_ORDER = ("MediaCreateDate", "DateTimeOriginal", "CreateDate", "ModifyDa
 class MetadataPanel(ctk.CTkFrame):
     """Side-by-side view of filesystem and embedded timestamps."""
 
-    def __init__(self, master, exiftool, compact: bool = False):
+    def __init__(self, master, engine, compact: bool = False):
         super().__init__(master, fg_color="transparent")
-        self.exiftool = exiftool
+        self.engine = engine
         self.compact = compact
 
         self.update_queue = queue.Queue()
@@ -149,7 +149,7 @@ class MetadataPanel(ctk.CTkFrame):
 
     def _read_worker(self, file_info):
         """Runs off the UI thread: read, interpret, compare, hand off."""
-        meta = read_metadata(self.exiftool, file_info.path)
+        meta = read_metadata(self.engine, file_info.path)
         timestamps = get_timestamp_fields(meta)
         comparison = compare_timestamps(file_info, timestamps)
         self.update_queue.put((file_info.path, comparison))

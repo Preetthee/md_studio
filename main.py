@@ -3,7 +3,7 @@ from ui.main_window import MainWindow
 
 
 def main():
-    """Create and launch the MetaStudio application."""
+    """Create and launch the MD Studio application."""
     setup_logging()
     app = MainWindow()
     app.mainloop()

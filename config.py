@@ -1,4 +1,4 @@
-"""Central configuration for MetaStudio.
+"""Central configuration for MD Studio.
 
 Single source of truth for colors, navigation, icons, and supported media
 types. UI code must source these from this module instead of hardcoding them.
@@ -16,7 +16,7 @@ frozen by PyInstaller.
 import sys
 from pathlib import Path
 
-APP_NAME = "MetaStudio"
+APP_NAME = "MD Studio"
 
 
 def _project_root() -> Path:

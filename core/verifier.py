@@ -41,13 +41,13 @@ class VerificationResult:
         return [f for f in self.fields if not f.matched]
 
 
-def verify_file(exiftool, path, plan) -> VerificationResult:
+def verify_file(engine, path, plan) -> VerificationResult:
     """Re-read `path` and check every planned destination took its new value.
 
     Never raises: an unreadable file yields fields with actual=None, which
     simply fail to match.
     """
-    timestamps = get_timestamp_fields(read_metadata(exiftool, path))
+    timestamps = get_timestamp_fields(read_metadata(engine, path))
     result = VerificationResult(path=str(path))
     for change in plan.changes:
         result.fields.append(

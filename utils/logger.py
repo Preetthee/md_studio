@@ -131,7 +131,7 @@ def export_report(path, jobs: "list[dict] | None" = None) -> Path:
     if jobs is None:
         jobs = get_processing_history()
 
-    lines = ["MetaStudio processing history report",
+    lines = ["MD Studio processing history report",
                f"Generated: {datetime.now().isoformat(timespec='seconds')}",
                f"Jobs: {len(jobs)}",
                "=" * 60, ""]

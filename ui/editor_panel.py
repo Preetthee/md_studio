@@ -24,9 +24,9 @@ from core.processor import (
 class EditorPanel(ctk.CTkFrame):
     """Configure and preview metadata changes for the selected file."""
 
-    def __init__(self, master, exiftool):
+    def __init__(self, master, engine):
         super().__init__(master, fg_color="transparent")
-        self.exiftool = exiftool
+        self.engine = engine
 
         self.file_info = None
         self.timestamps: dict = {}
@@ -120,7 +120,7 @@ class EditorPanel(ctk.CTkFrame):
         """Load this file's timestamps and rebuild the editor controls."""
         self.file_info = file_info
         self.timestamps = get_timestamp_fields(
-            read_metadata(self.exiftool, file_info.path)
+            read_metadata(self.engine, file_info.path)
         )
 
         # Source options: the filesystem timestamp plus embedded fields
@@ -242,7 +242,7 @@ class EditorPanel(ctk.CTkFrame):
 
         # Fresh read from disk; nothing is written by a dry run.
         plan = execute_dry_run(
-            self.exiftool, self.file_info, self.source_var.get(), destinations
+            self.engine, self.file_info, self.source_var.get(), destinations
         )
 
         lines = [f"Dry run for {self.file_info.name} — nothing was written."]
