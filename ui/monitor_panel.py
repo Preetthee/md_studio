@@ -25,7 +25,7 @@ from core.processor import (
     BatchJob,
     BatchProcessor,
 )
-from utils.settings import load_settings
+from utils.settings import load_settings, save_settings
 
 _POLL_MS = 120
 
@@ -34,7 +34,7 @@ class MonitorPanel(ctk.CTkFrame):
     """Configure and observe a metadata batch over the Explorer's file list."""
 
     def __init__(self, master, engine, files_provider, on_status=None,
-                 on_job_finished=None):
+                 on_job_finished=None, on_backup_change=None):
         super().__init__(master, fg_color="transparent")
         self.engine = engine
         # Callable returning list[FileInfo] for the currently loaded folder.
@@ -42,11 +42,18 @@ class MonitorPanel(ctk.CTkFrame):
         self.on_status = on_status
         # Called with the finished-job summary dict (history recording).
         self.on_job_finished = on_job_finished
+        # Called with the new backup value so the Settings page stays in sync.
+        self.on_backup_change = on_backup_change
 
         self.source_var = ctk.StringVar(value=FILE_MODIFY_SOURCE)
         # Default matches the project's original workflow: every embedded
         # date field copied from the filesystem timestamp.
         self.dest_vars = {tag: ctk.BooleanVar(value=True) for tag in TIMESTAMP_FIELDS}
+        # Backup preference lives in settings; this checkbox is a second,
+        # live view of it (the Settings page shows the same value).
+        self.backup_var = ctk.BooleanVar(
+            value=bool(load_settings().get("backup_before_write", True))
+        )
 
         self.processor: "BatchProcessor | None" = None
         self.events: "queue.Queue | None" = None
@@ -132,10 +139,29 @@ class MonitorPanel(ctk.CTkFrame):
         )
         self.cancel_button.pack(side="left")
 
+        # Backup toggle: same setting as the Settings page, surfaced here so
+        # the choice is visible where the batch is configured.
+        self.backup_check = ctk.CTkCheckBox(
+            actions, text="Create .bak backup", variable=self.backup_var,
+            command=self._on_backup_toggle,
+            fg_color=PALETTE["accent"], text_color=PALETTE["text_muted"],
+        )
+        self.backup_check.pack(side="left", padx=14)
+
         # Config controls disabled while a job runs; stored for easy toggling.
-        self._config_widgets = [self.source_menu] + [
+        self._config_widgets = [self.source_menu, self.backup_check] + [
             c for c in dest_row.winfo_children() if isinstance(c, ctk.CTkCheckBox)
         ]
+
+    def _on_backup_toggle(self):
+        value = bool(self.backup_var.get())
+        save_settings({"backup_before_write": value})
+        if self.on_backup_change is not None:
+            self.on_backup_change(value)
+
+    def sync_backup(self, value: bool):
+        """Apply a backup change made on another page (no recursion)."""
+        self.backup_var.set(bool(value))
 
     def _build_progress_card(self):
         card = ctk.CTkFrame(self, fg_color=PALETTE["card"], corner_radius=10)
@@ -209,7 +235,7 @@ class MonitorPanel(ctk.CTkFrame):
         self.events = queue.Queue()
         self.processor = BatchProcessor(
             engine=self.engine, job=job, events=self.events,
-            backup=bool(load_settings().get("backup_before_write", True)),
+            backup=bool(self.backup_var.get()),
         )
 
         self.running = True

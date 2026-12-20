@@ -22,6 +22,81 @@
 | 7 — Verification and history | M7 | `core/verifier.py`, `utils/logger.py`, `ui/history_panel.py`, `core/processor.py`, `ui/monitor_panel.py`, `ui/main_window.py`, `main.py` | **Implemented** |
 | 8 — Polish | M8 | `config.py`, `utils/settings.py`, `utils/icons.py`, `ui/settings_panel.py`, `ui/main_window.py`, `ui/file_browser.py`, `core/exiftool.py`, `utils/logger.py`, `scripts/build_exe.ps1` | **Implemented** |
 | A — Engine seam & rename | Dual-engine plan A | `core/engines/*`, `core/metadata.py`, `core/processor.py`, `core/verifier.py`, `utils/settings.py`, `ui/*`, `config.py`, `scripts/build_exe.ps1` | **Implemented** |
+| C1 — Quick UX wins | Owner feedback 1, 3, 8 | `ui/monitor_panel.py`, `ui/settings_panel.py`, `ui/main_window.py`, `core/engines/*` | **In progress** |
+| C2 — Explorer performance | Owner feedback 2, 5 (partial) | `ui/file_browser.py` | **In progress** |
+| C3 — Explorer info + viewer merge | Owner feedback 4, 5 | `ui/file_browser.py`, `ui/metadata_panel.py`, `config.py`, `ui/main_window.py` | Planned |
+| C4 — Color scheme redesign | Owner feedback 6 | `config.py` | Planned |
+| C5 — Dashboard | Owner feedback 7 | `ui/dashboard_panel.py`, `ui/main_window.py` | Planned |
+
+## Phase C — UX and performance overhaul (owner feedback 2026-12-20)
+
+Owner-reported issues, prioritized by impact:
+
+### C1 — Quick UX wins (P1, do first)
+
+1. **Backup checkbox on the Monitor page** (feedback 1): the setting exists
+   in Settings, but users deciding mid-batch should see it where the batch is
+   configured. Add a "Create .bak backup" checkbox to the Monitor config card,
+   initialized from and saved to the same `backup_before_write` setting, and
+   keep the Settings-page checkbox in sync live (both write the setting; each
+   panel updates the other's checkbox).
+2. **App icon** (feedback 3): the title-bar/taskbar icon is CustomTkinter's
+   default. Set `iconbitmap(assets/icons/logo.ico)` on the main window
+   (bundled path via `config.APP_DIR`, so it works frozen too).
+3. **In-app ExifTool update** (feedback 8): the badge reports an available
+   update but there is no way to apply it. Add an engine-level
+   `update_executable()` (base-class default: "no in-app update"), implemented
+   for ExifTool by downloading the official Windows binary
+   (`exiftool(-k).exe`) into `DATA_DIR/tools/` (writable even when frozen),
+   verifying it runs, and switching to it live. The header gains an "Update"
+   button that appears only when an update is available; the engine startup
+   prefers `DATA_DIR/tools/exiftool.exe` over the bundled copy.
+
+### C2 — Explorer performance (P1)
+
+Feedback 2: UI glitches and lags with many files (worse on maximize/minimize;
+fine with no folder selected). Root cause: one heavy CTkFrame row with 3 bound
+widgets per file, all created eagerly; hundreds of rows make every resize
+expensive and CTk's scaling re-renders all of them. Fix:
+
+- Virtualized list: only visible rows (+ overscan) exist as widgets; scrolling
+  and resizing re-render just the visible slice.
+- Fixed row height, rows placed on a canvas window; scroll region sized to
+  `n * ROW_HEIGHT`.
+- Selection state kept independently of row widgets so highlight survives
+  re-render.
+
+### C3 — Explorer info density + viewer merge (P2)
+
+- Feedback 5: rows should show more without widening the window. C2 adds the
+  **Modified** date column (from `FileInfo.file_modify_date`); C3 adds a
+  **List/Grid (tile) view toggle** inspired by file managers: grid tiles with
+  thumbnail-less icon + name + size + date, virtualized the same way.
+- Feedback 4 ("is the Metadata Viewer needed?"): recommendation — yes, merge.
+  The Explorer already carries a compact metadata preview under the list; the
+  separate Viewer page is redundant navigation. C3 removes the Viewer page
+  from the sidebar and keeps the full comparison inside the Explorer's preview
+  area (mismatch highlighting stays).
+
+### C4 — Color scheme (P3)
+
+Feedback 6: research and pick a more appealing palette for a media tool.
+Candidates to evaluate against the existing roles (bg/sidebar/card/border/
+accent/text/status): neutral charcoal + amber accent (DaVinci-style editing
+suites), deep slate + teal (Lightroom-style), or warm dark + gold (photo
+libraries). Decide in-app with the theme system (add a third palette option or
+replace DARK_PALETTE after review).
+
+### C5 — Dashboard (P3)
+
+Feedback 7: the Dashboard page is a placeholder. Build it: engine status card,
+files-detected/last-batch stats from history, quick actions (open Explorer,
+start a batch with current defaults), recent activity list.
+
+### Sequencing
+
+C1 → C2 (this pass) → user review → C3 → C4 → C5 → then **Phase B**
+(pure-Python engine, MP4/MOV first) as originally planned.
 
 Release automation notes (implemented):
 - Dual release artifacts: the Release workflow now attaches a portable ZIP

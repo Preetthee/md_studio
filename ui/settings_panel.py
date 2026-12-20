@@ -17,10 +17,13 @@ from utils.settings import load_settings, save_settings
 class SettingsPanel(ctk.CTkFrame):
     """User preferences with instant persistence."""
 
-    def __init__(self, master, on_theme_change=None, on_engine_change=None):
+    def __init__(self, master, on_theme_change=None, on_engine_change=None,
+                 on_backup_change=None):
         super().__init__(master, fg_color="transparent")
         self.on_theme_change = on_theme_change
         self.on_engine_change = on_engine_change
+        # Called with the new backup value so the Monitor page stays in sync.
+        self.on_backup_change = on_backup_change
         self.settings = load_settings()
         self._build()
 
@@ -173,3 +176,10 @@ class SettingsPanel(ctk.CTkFrame):
         save_settings({"backup_before_write": value})
         self.settings["backup_before_write"] = value
         logger.info("Backup before write set to %s", value)
+        if self.on_backup_change is not None:
+            self.on_backup_change(value)
+
+    def sync_backup(self, value: bool):
+        """Apply a backup change made on another page (no recursion)."""
+        self.backup_var.set(bool(value))
+        self.settings["backup_before_write"] = bool(value)

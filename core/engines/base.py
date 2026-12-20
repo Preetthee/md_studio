@@ -65,6 +65,19 @@ class MetadataEngine(abc.ABC):
             "up_to_date": None,
         }
 
+    def update_executable(self) -> dict:
+        """Apply an upstream update (in-app), then report the outcome.
+
+        Engines without an in-app update path return ok=False with an
+        explanatory message so callers never have to branch on engine type.
+        Returns a dict with keys: ok, message, version.
+        """
+        return {
+            "ok": False,
+            "message": f"{self.label} does not support in-app updates.",
+            "version": None,
+        }
+
     def execute_command(self, args: list[str], timeout: int = 30) -> ExecResult:
         """Apply engine-specific arguments to files and capture results.
 

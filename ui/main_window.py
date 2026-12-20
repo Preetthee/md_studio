@@ -11,6 +11,7 @@ import threading
 import customtkinter as ctk
 
 from config import (
+    APP_DIR,
     APP_NAME,
     DEFAULT_PAGE,
     NAV_ITEMS,
@@ -50,6 +51,7 @@ class MainWindow(ctk.CTk):
         self.geometry("1100x700")
         self.minsize(850, 550)
         self.configure(fg_color=PALETTE["bg"])
+        self._set_window_icon()
 
         # Thread-safe channel for worker -> UI updates.
         self.update_queue = queue.Queue()
@@ -79,6 +81,21 @@ class MainWindow(ctk.CTk):
         """
         unbind_tk(self)
         super().destroy()
+
+    def _set_window_icon(self):
+        """Use the app logo for the title bar and taskbar.
+
+        Without this, Tkinter shows its default feather icon. The .ico is a
+        bundled resource, so the same path works frozen (APP_DIR is the
+        PyInstaller bundle directory).
+        """
+        try:
+            icon_path = APP_DIR / "assets" / "icons" / "logo.ico"
+            if icon_path.exists():
+                self.iconbitmap(str(icon_path))
+        except Exception:
+            # A missing or unsupported icon must never block startup.
+            pass
 
     # --- layout ---------------------------------------------------------------
 
@@ -130,6 +147,19 @@ class MainWindow(ctk.CTk):
             text_color=PALETTE["text_muted"],
         )
         self.update_button.pack(side="right", padx=(0, 8), pady=10)
+
+        # "Update" action button: only packed when an update is available.
+        self.update_action_button = ctk.CTkButton(
+            self.header,
+            text="Update",
+            width=70,
+            height=26,
+            command=self._apply_update,
+            fg_color=PALETTE["yellow"],
+            hover_color="#e0b40e",
+            text_color="#1a2333",
+            font=("Segoe UI", 11, "bold"),
+        )
 
         # Engine status badge: bordered frame with a label inside.
         self.status_badge = ctk.CTkFrame(
@@ -267,6 +297,10 @@ class MainWindow(ctk.CTk):
         # compact under the file list on the Explorer page, or full-page
         # on the Metadata Viewer page.
         self.metadata_panel = MetadataPanel(self, self.engine, compact=True)
+
+        # Keep the two backup checkboxes (Monitor and Settings) in sync.
+        self.monitor_panel.on_backup_change = self.settings_panel.sync_backup
+        self.settings_panel.on_backup_change = self.monitor_panel.sync_backup
 
     # --- navigation and status --------------------------------------------------
 
@@ -436,21 +470,78 @@ class MainWindow(ctk.CTk):
 
         self.update_button.configure(state="normal", text="\u2191")
 
+        # In-app update outcome (put by _apply_update_worker).
+        if result.get("kind") == "update_result":
+            outcome = result.get("outcome", {})
+            self.update_action_button.configure(state="normal", text="Update")
+            if outcome.get("ok"):
+                self._hide_update_action()
+                self.status_badge.configure(border_color=PALETTE["green"])
+                self.status_label.configure(
+                    text=(f"{self.engine.label} connected | "
+                          f"Version {self.engine.get_version()} \u2713"),
+                    text_color=PALETTE["green"],
+                )
+                self.show_status(outcome.get("message", "Update installed."))
+            else:
+                self.status_badge.configure(border_color=PALETTE["red"])
+                self.status_label.configure(
+                    text=f"Update failed: {outcome.get('message', 'unknown error')}",
+                    text_color=PALETTE["red"],
+                )
+                self.show_status(outcome.get("message", "Update failed."),
+                                 PALETTE["red"])
+            return
+
         if result["up_to_date"] is True:
+            self._hide_update_action()
             self.status_badge.configure(border_color=PALETTE["green"])
             self.status_label.configure(
                 text=f"{self.engine.label} connected | Version {result['local_version']} \u2713",
                 text_color=PALETTE["green"],
             )
         elif result["up_to_date"] is False:
+            self._show_update_action()
             self.status_badge.configure(border_color=PALETTE["yellow"])
             self.status_label.configure(
                 text=f"Update available: {result['local_version']} \u2192 {result['latest_version']}",
                 text_color=PALETTE["yellow"],
             )
         else:
+            self._hide_update_action()
             self.status_badge.configure(border_color=PALETTE["border"])
             self.status_label.configure(
                 text="Update check failed",
                 text_color=PALETTE["red"],
             )
+
+    # --- in-app engine update ---------------------------------------------------
+
+    def _show_update_action(self):
+        """Reveal the Update button (packed left of the check button)."""
+        self.update_action_button.pack(side="right", padx=(0, 8), pady=10,
+                                       before=self.update_button)
+
+    def _hide_update_action(self):
+        try:
+            self.update_action_button.pack_forget()
+        except Exception:
+            pass
+
+    def _apply_update(self):
+        """Download and install the engine update on a worker thread."""
+        self.update_action_button.configure(state="disabled", text="...")
+        self.status_badge.configure(border_color=PALETTE["yellow"])
+        self.status_label.configure(
+            text=f"Updating {self.engine.label}...",
+            text_color=PALETTE["yellow"],
+        )
+        worker = threading.Thread(
+            target=self._apply_update_worker, daemon=True,
+        )
+        worker.start()
+        self._poll_update_queue()
+
+    def _apply_update_worker(self):
+        outcome = self.engine.update_executable()
+        self.update_queue.put({"kind": "update_result", "outcome": outcome})
