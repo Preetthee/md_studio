@@ -26,7 +26,7 @@
 | C2 — Explorer performance | Owner feedback 2, 5 (partial) | `ui/file_browser.py` | **Implemented** |
 | C3 — Explorer info + viewer merge | Owner feedback 4, 5 | `ui/file_browser.py`, `ui/metadata_panel.py`, `config.py`, `ui/main_window.py`, `utils/settings.py` | **Implemented** |
 | C4 — Color scheme redesign | Owner feedback 6 | `config.py`, `ui/*` | **Implemented** |
-| C5 — Dashboard | Owner feedback 7 | `ui/dashboard_panel.py`, `ui/main_window.py` | Planned |
+| C5 — Dashboard | Owner feedback 7 | `ui/dashboard_panel.py`, `ui/main_window.py` | **Implemented** |
 
 ## Phase C — UX and performance overhaul (owner feedback 2026-12-20)
 
