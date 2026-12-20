@@ -48,7 +48,6 @@ ICON_FILES = {
     "logo": "logo.png",
     "dashboard": "dashboard.png",
     "explorer": "explorer.png",
-    "viewer": "viewer.png",
     "editor": "editor.png",
     "monitor": "monitor.png",
     "history": "history.png",
@@ -112,7 +111,6 @@ def apply_theme(name: str) -> None:
 NAV_ITEMS = [
     ("dashboard", "Dashboard"),
     ("explorer", "File Explorer"),
-    ("viewer", "Metadata Viewer"),
     ("editor", "Metadata Editor"),
     ("monitor", "Monitor"),
     ("history", "History"),
@@ -124,7 +122,6 @@ DEFAULT_PAGE = "explorer"
 PAGE_TITLES = {
     "dashboard": "Dashboard",
     "explorer": "File Explorer",
-    "viewer": "Metadata Viewer",
     "editor": "Metadata Editor",
     "monitor": "Processing Monitor",
     "history": "History",
@@ -134,7 +131,6 @@ PAGE_TITLES = {
 PAGE_SUBTITLES = {
     "dashboard": "Overview and recent activity.",
     "explorer": "Browse and inspect your media files.",
-    "viewer": "Inspect embedded metadata and filesystem dates.",
     "editor": "Configure source and destination tags.",
     "monitor": "Observe active operations.",
     "history": "Review previous processing jobs.",
@@ -144,12 +140,17 @@ PAGE_SUBTITLES = {
 NAV_ICONS = {
     "dashboard": "\u25a6",      # ▦
     "explorer": "\U0001f4c1",   # 📁
-    "viewer": "\U0001f50d",     # 🔍
     "editor": "\u270e",         # ✎
     "monitor": "\u23f1",        # ⏱
     "history": "\U0001f558",    # 🕘
     "settings": "\u2699",       # ⚙
 }
+
+# --- Explorer view ----------------------------------------------------------
+# The file list can render as a plain list or as a tile grid (Phase C3).
+# The chosen mode is a persisted setting (utils/settings.explorer_view).
+EXPLORER_VIEWS = ("list", "grid")
+EXPLORER_VIEW_DEFAULT = "list"
 
 # --- Media support ---------------------------------------------------------
 IMAGE_EXTENSIONS = {

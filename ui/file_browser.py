@@ -1,22 +1,32 @@
-"""File Explorer page: folder selection, virtualized file list, selection.
+"""File Explorer page: folder selection, virtualized list/grid, selection.
 
-The list is virtualized (C2): only the visible rows plus a small overscan
-exist as widgets at any time, so folders with thousands of files stay fast
-and window resize/maximize stays cheap (previously every row was a heavy
-widget tree, which made resizes glitch and lag). Rows are placed inside a
-canvas window; scrolling and resizing re-render only the visible slice, and
-the selection highlight is re-applied from state so it survives re-renders.
+Both views are virtualized (C2/C3): only the visible rows/tiles plus a
+small overscan exist as widgets at any time, so folders with thousands of
+files stay fast and window resize/maximize stays cheap. Items are placed
+inside a canvas window; scrolling and resizing re-render only the visible
+slice, and the selection highlight is re-applied from state so it survives
+re-renders and mode switches.
+
+Grid mode (C3) shows tiles with Pillow-generated thumbnails for images,
+produced on one background worker thread and cached by (path, mtime).
+Formats Pillow cannot read (e.g. HEIC) and videos fall back to the kind
+icon. The active mode is reported through `on_view_change` so the main
+window can persist it.
 
 Reports selections through callbacks so the main window stays in charge of
-what happens next (status bar, metadata viewer).
+what happens next (status bar, metadata preview).
 """
 
+import math
+import queue
+import threading
 import tkinter as tk
+from pathlib import Path
 
 import customtkinter as ctk
 from tkinter import filedialog
 
-from config import MEDIA_ICONS, PALETTE
+from config import EXPLORER_VIEWS, MEDIA_ICONS, PALETTE
 from core.scanner import scan_directory
 from utils.icons import load_icon
 
@@ -26,6 +36,23 @@ FOLDER_ICON_SIZE = 18
 # Virtual-list geometry. Rows are fixed-height and placed on a canvas.
 ROW_HEIGHT = 34
 ROW_OVERSCAN = 6
+
+# Grid (tile) view geometry.
+TILE_WIDTH = 152
+TILE_HEIGHT = 172
+TILE_GAP = 10
+TILE_OVERSCAN_ROWS = 4
+THUMB_SIZE = (128, 84)
+THUMB_CACHE_LIMIT = 200
+
+# Extensions Pillow can decode into thumbnails; anything else (HEIC, ...)
+# falls back to the kind icon instead of raising.
+THUMBNAILABLE_EXTENSIONS = {
+    ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".gif",
+}
+
+# Toggle button labels: each shows the mode it switches TO.
+_TOGGLE_LABELS = {"list": "\u25a6 Grid", "grid": "\u2630 List"}
 
 
 def format_size(size_bytes: int) -> str:
@@ -47,28 +74,66 @@ def _format_date(file_modify_date) -> str:
         return ""
 
 
+def _format_date_short(file_modify_date) -> str:
+    """'YYYY-MM-DD' for the tile meta line; never raises."""
+    try:
+        return file_modify_date.strftime("%Y-%m-%d")
+    except (AttributeError, ValueError):
+        return ""
+
+
+def _truncate(name: str, limit: int = 18) -> str:
+    """Shorten a file name for the tile caption, keeping the extension."""
+    if len(name) <= limit:
+        return name
+    if "." in name:
+        stem, dot = name.rsplit(".", 1)
+        keep = limit - len(dot) - 2  # ellipsis + dot
+        if keep < 4:
+            keep = max(4, limit - len(dot) - 1)
+        return f"{stem[:keep].rstrip()}\u2026.{dot}"
+    return f"{name[:limit - 1].rstrip()}\u2026"
+
+
 class FileBrowser(ctk.CTkFrame):
     """Folder card, recursive-scan toggle, and a virtualized file list."""
 
     def __init__(self, master, on_file_selected=None, on_files_changed=None,
-                 recursive_default: bool = False):
+                 on_view_change=None, recursive_default: bool = False,
+                 view: str = "list"):
         super().__init__(master, fg_color="transparent")
         self.on_file_selected = on_file_selected
         self.on_files_changed = on_files_changed
+        self.on_view_change = on_view_change
         self.recursive_default = recursive_default
+        self.view_mode = view if view in EXPLORER_VIEWS else "list"
 
         self.current_folder: "Path | None" = None
         self.selected_file = None
         # Last scan's FileInfo objects; the Monitor page batches over this list.
         self.files: list = []
 
-        # Virtualization state: index -> row widget for the visible slice.
+        # Virtualization state: index -> widget for the visible slice.
         self._visible_rows: dict[int, ctk.CTkFrame] = {}
+        self._grid_tiles: dict[int, ctk.CTkFrame] = {}
+        self._tile_img_labels: dict[int, ctk.CTkLabel] = {}
         self._render_range = (0, 0)
+        self._grid_range = (0, 0)
         self._empty_label = None
+
+        # Thumbnail pipeline (C3). One worker thread consumes requests;
+        # results arrive on the UI thread via queue polling. The cache is
+        # keyed by (path, mtime) so edited files get fresh thumbnails.
+        self._thumb_cache: dict = {}
+        self._thumb_pending: set = set()
+        self._thumb_requests: "queue.Queue" = queue.Queue()
+        self._thumb_results: "queue.Queue" = queue.Queue()
+        self._thumb_worker: "threading.Thread | None" = None
+        self._thumb_polling = False
 
         self._build_folder_card()
         self._build_list_card()
+        self._apply_view_mode_widgets()
 
     # --- construction -------------------------------------------------------
 
@@ -125,21 +190,41 @@ class FileBrowser(ctk.CTkFrame):
         header = ctk.CTkFrame(self.list_card, fg_color="transparent")
         header.pack(fill="x", padx=16, pady=(12, 4))
 
-        ctk.CTkLabel(
+        header_font = ("Segoe UI", 10, "bold")
+
+        self.file_name_header = ctk.CTkLabel(
             header, text="FILE NAME", text_color=PALETTE["text_muted"],
-            font=("Segoe UI", 10, "bold"),
-        ).pack(side="left")
+            font=header_font,
+        )
+        self.file_name_header.pack(side="left")
 
-        # Fixed-width columns keep rows aligned at any window size.
-        ctk.CTkLabel(
-            header, text="MODIFIED", text_color=PALETTE["text_muted"],
-            font=("Segoe UI", 10, "bold"), width=120,
-        ).pack(side="right", padx=(8, 16))
-
-        ctk.CTkLabel(
+        # Right group, packed right-to-left so column labels stay aligned
+        # with the row values; the view toggle sits left of the columns.
+        self.size_header = ctk.CTkLabel(
             header, text="SIZE", text_color=PALETTE["text_muted"],
-            font=("Segoe UI", 10, "bold"), width=64,
-        ).pack(side="right")
+            font=header_font, width=64,
+        )
+        self.size_header.pack(side="right", padx=(0, 16))
+
+        self.modified_header = ctk.CTkLabel(
+            header, text="MODIFIED", text_color=PALETTE["text_muted"],
+            font=header_font, width=120,
+        )
+        self.modified_header.pack(side="right", padx=(0, 12))
+
+        self.view_toggle = ctk.CTkButton(
+            header,
+            text=_TOGGLE_LABELS[self.view_mode],
+            width=76,
+            height=24,
+            corner_radius=6,
+            fg_color=PALETTE["card"],
+            hover_color=PALETTE["border"],
+            text_color=PALETTE["text_muted"],
+            font=("Segoe UI", 10, "bold"),
+            command=self._toggle_view,
+        )
+        self.view_toggle.pack(side="right", padx=(8, 0))
 
         container = ctk.CTkFrame(self.list_card, fg_color="transparent")
         container.pack(fill="both", expand=True, padx=(8, 4), pady=(0, 8))
@@ -155,7 +240,8 @@ class FileBrowser(ctk.CTkFrame):
         self.list_scroll.pack(side="right", fill="y")
         self.list_canvas.pack(side="left", fill="both", expand=True)
 
-        # Rows live inside this window frame, placed at fixed y offsets.
+        # Rows and tiles live inside this window frame, placed at fixed
+        # offsets.
         self.list_window = ctk.CTkFrame(self.list_canvas, fg_color="transparent")
         self._window_id = self.list_canvas.create_window(
             (0, 0), window=self.list_window, anchor="nw",
@@ -181,11 +267,10 @@ class FileBrowser(ctk.CTkFrame):
             self.load_folder(self.current_folder)
 
     def load_folder(self, path):
-        """Scan `path` and populate the virtualized file list."""
-        from pathlib import Path
+        """Scan `path` and populate the virtualized list or grid."""
         self.current_folder = Path(path)
         self.selected_file = None
-        self._clear_rows()
+        self._destroy_all_items()
 
         self.folder_label.configure(
             text=str(self.current_folder),
@@ -201,27 +286,72 @@ class FileBrowser(ctk.CTkFrame):
             self._show_empty("No media files found in this folder.")
 
         self._update_scroll_region()
-        self._render_range = (-1, -1)  # force the next refresh
         self._refresh_view()
+        if self.view_mode == "grid":
+            self._start_thumb_polling()
 
         if self.on_files_changed is not None:
             self.on_files_changed(len(files))
 
-    def _clear_rows(self):
+    # --- view mode ------------------------------------------------------------
+
+    def _toggle_view(self):
+        target = "grid" if self.view_mode == "list" else "list"
+        self._set_mode(target)
+
+    def _set_mode(self, mode: str):
+        """Switch between list and grid, keeping selection state."""
+        if mode not in EXPLORER_VIEWS or mode == self.view_mode:
+            return
+        self.view_mode = mode
+        self._destroy_all_items()
+        self._apply_view_mode_widgets()
+        self._update_scroll_region()
+        self._refresh_view()
+        if mode == "grid":
+            self._start_thumb_polling()
+        if self.on_view_change is not None:
+            self.on_view_change(mode)
+
+    def _apply_view_mode_widgets(self):
+        """Show/hide column headers and relabel the toggle for the mode."""
+        self.view_toggle.configure(text=_TOGGLE_LABELS[self.view_mode])
+        if self.view_mode == "grid":
+            for widget in (self.file_name_header, self.modified_header,
+                           self.size_header):
+                widget.pack_forget()
+        else:
+            self.file_name_header.pack(side="left")
+            self.modified_header.pack(side="right", padx=(0, 12))
+            self.size_header.pack(side="right", padx=(0, 16))
+
+    # --- item lifecycle --------------------------------------------------------
+
+    def _destroy_all_items(self):
         for row in self._visible_rows.values():
             row.destroy()
         self._visible_rows.clear()
+        for tile in self._grid_tiles.values():
+            tile.destroy()
+        self._grid_tiles.clear()
+        self._tile_img_labels.clear()
         self._render_range = (0, 0)
-        self.files = []
+        self._grid_range = (0, 0)
 
     # --- virtualization ------------------------------------------------------
 
-    def _total_height(self) -> int:
-        return len(self.files) * ROW_HEIGHT
+    def _grid_columns(self) -> int:
+        width = self.list_canvas.winfo_width()
+        return max(1, (width + TILE_GAP) // (TILE_WIDTH + TILE_GAP))
 
     def _update_scroll_region(self):
         width = max(1, self.list_canvas.winfo_width())
-        height = max(1, self._total_height())
+        if self.view_mode == "grid" and self.files:
+            cols = self._grid_columns()
+            rows = math.ceil(len(self.files) / cols)
+            height = max(1, rows * (TILE_HEIGHT + TILE_GAP))
+        else:
+            height = max(1, len(self.files) * ROW_HEIGHT)
         try:
             self.list_canvas.configure(scrollregion=(0, 0, width, height))
         except tk.TclError:
@@ -232,14 +362,14 @@ class FileBrowser(ctk.CTkFrame):
         self._refresh_view()
 
     def _on_canvas_configure(self, event):
-        # Resize/maximize: rows carry the width they were created with, so
+        # Resize/maximize: items carry the width they were created with, so
         # destroy the visible slice and re-render at the new size.
         try:
             self.list_canvas.itemconfigure(self._window_id, width=event.width)
         except tk.TclError:
             return
         self._update_scroll_region()
-        self._destroy_all_rows()
+        self._destroy_all_items()
         self._refresh_view()
 
     def _on_scroll_set(self, first, last):
@@ -256,12 +386,18 @@ class FileBrowser(ctk.CTkFrame):
         self.list_canvas.yview_scroll(direction, "units")
 
     def _refresh_view(self):
-        """Create/destroy row widgets for the visible slice only."""
+        """Create/destroy widgets for the visible slice of the active mode."""
+        if self.view_mode == "grid":
+            self._refresh_grid()
+        else:
+            self._refresh_list()
+
+    def _refresh_list(self):
         canvas_height = self.list_canvas.winfo_height()
         if canvas_height <= 2:
             # Not laid out yet (startup/rebuild); retry once mapped.
             if self.files:
-                self.after(60, self._refresh_view)
+                self.after(60, self._refresh_list)
             return
 
         total = len(self.files)
@@ -288,11 +424,43 @@ class FileBrowser(ctk.CTkFrame):
 
         self._render_range = (start, end)
 
-    def _destroy_all_rows(self):
-        for row in self._visible_rows.values():
-            row.destroy()
-        self._visible_rows.clear()
-        self._render_range = (-1, -1)
+    def _refresh_grid(self):
+        canvas_height = self.list_canvas.winfo_height()
+        if canvas_height <= 2:
+            if self.files:
+                self.after(60, self._refresh_grid)
+            return
+
+        total = len(self.files)
+        if total == 0:
+            return
+
+        cols = self._grid_columns()
+        stride = TILE_HEIGHT + TILE_GAP
+        total_rows = math.ceil(total / cols)
+
+        ytop = self.list_canvas.canvasy(0)
+        ybot = self.list_canvas.canvasy(canvas_height)
+
+        first_row = max(0, int(ytop // stride) - TILE_OVERSCAN_ROWS)
+        last_row = min(total_rows, int(ybot // stride) + 1 + TILE_OVERSCAN_ROWS)
+
+        start = first_row * cols
+        end = min(total, last_row * cols)
+
+        if (start, end) == self._grid_range:
+            return
+
+        # Drop tiles that scrolled out of view.
+        for index in [i for i in self._grid_tiles if i < start or i >= end]:
+            self._grid_tiles.pop(index).destroy()
+            self._tile_img_labels.pop(index, None)
+
+        for index in range(start, end):
+            if index not in self._grid_tiles:
+                self._grid_tiles[index] = self._create_tile(index, cols)
+
+        self._grid_range = (start, end)
 
     def _create_row(self, index: int, width: int) -> ctk.CTkFrame:
         info = self.files[index]
@@ -354,22 +522,186 @@ class FileBrowser(ctk.CTkFrame):
 
         return row
 
+    def _create_tile(self, index: int, cols: int) -> ctk.CTkFrame:
+        info = self.files[index]
+        row_index, col = divmod(index, cols)
+        selected = (
+            self.selected_file is not None
+            and self.selected_file.path == info.path
+        )
+        tile = ctk.CTkFrame(
+            self.list_window,
+            fg_color=PALETTE["border"] if selected else "transparent",
+            corner_radius=10,
+            width=TILE_WIDTH,
+            height=TILE_HEIGHT,
+        )
+        tile.place(
+            x=col * (TILE_WIDTH + TILE_GAP),
+            y=row_index * (TILE_HEIGHT + TILE_GAP),
+        )
+
+        # Thumbnail area: kind icon for now, replaced when a thumbnail
+        # arrives from the worker (images only).
+        thumb_label = ctk.CTkLabel(
+            tile, text="", width=THUMB_SIZE[0], height=THUMB_SIZE[1],
+            text_color=PALETTE["text_muted"], font=("Segoe UI", 26),
+        )
+        icon = load_icon(
+            info.kind if info.kind in ("image", "video") else "file",
+            PALETTE["text_muted"], 44,
+        )
+        if icon is not None:
+            thumb_label.configure(image=icon)
+        else:
+            thumb_label.configure(
+                text=MEDIA_ICONS.get(info.kind, MEDIA_ICONS["other"])
+            )
+        thumb_label.pack(pady=(12, 2))
+        self._tile_img_labels[index] = thumb_label
+
+        name = ctk.CTkLabel(
+            tile, text=_truncate(info.name),
+            text_color=PALETTE["text"], font=("Segoe UI", 10),
+        )
+        name.pack(padx=8)
+
+        meta = ctk.CTkLabel(
+            tile,
+            text=f"{format_size(info.size_bytes)} \u00b7 "
+                 f"{_format_date_short(info.file_modify_date)}",
+            text_color=PALETTE["text_muted"], font=("Segoe UI", 9),
+        )
+        meta.pack(pady=(2, 10))
+
+        self._request_thumbnail(index)
+
+        for widget in (tile, thumb_label, name, meta):
+            widget.bind("<Button-1>", lambda _event, i=index: self._select_index(i))
+            widget.bind("<MouseWheel>", self._on_wheel)
+            widget.bind("<Button-4>", self._on_wheel)
+            widget.bind("<Button-5>", self._on_wheel)
+
+        return tile
+
     # --- selection -----------------------------------------------------------
 
     def _select_index(self, index: int):
-        """Highlight the clicked row and notify the main window."""
-        if self.selected_file is not None:
-            for i, info in ((i, self.files[i]) for i in self._visible_rows):
-                if info.path == self.selected_file.path:
-                    self._visible_rows[i].configure(fg_color="transparent")
-
+        """Highlight the clicked row/tile and notify the main window."""
         self.selected_file = self.files[index]
-        row = self._visible_rows.get(index)
-        if row is not None:
-            row.configure(fg_color=PALETTE["border"])
-
+        self._rehighlight()
         if self.on_file_selected is not None:
             self.on_file_selected(self.selected_file)
+
+    def _rehighlight(self):
+        """Re-apply the selection highlight from state across visible items."""
+        items = (
+            self._grid_tiles if self.view_mode == "grid" else self._visible_rows
+        )
+        for index, widget in items.items():
+            info = self.files[index]
+            selected = (
+                self.selected_file is not None
+                and self.selected_file.path == info.path
+            )
+            widget.configure(fg_color=PALETTE["border"] if selected
+                             else "transparent")
+
+    # --- thumbnails (C3) ------------------------------------------------------
+
+    def _request_thumbnail(self, index: int):
+        """Queue a thumbnail for a visible image tile unless cached/pending."""
+        info = self.files[index]
+        if info.kind != "image" or info.extension not in THUMBNAILABLE_EXTENSIONS:
+            return
+
+        key = (info.path, info.file_modify_date)
+        cached = self._thumb_cache.get(key)
+        if cached is not None:
+            self._show_thumb(index, cached)
+            return
+        if key in self._thumb_pending:
+            return
+
+        self._thumb_pending.add(key)
+        self._ensure_thumb_worker()
+        self._thumb_requests.put(key)
+
+    @staticmethod
+    def _make_thumbnail(path, size):
+        """Downscale an image to `size` with Pillow, or None when unreadable."""
+        try:
+            from PIL import Image
+        except ImportError:
+            return None
+        try:
+            with Image.open(path) as image:
+                if image.format == "JPEG":
+                    # draft() decodes JPEGs at reduced resolution directly.
+                    image.draft("RGB", (size[0] * 4, size[1] * 4))
+                image = image.convert("RGB")
+                image.thumbnail(size, Image.LANCZOS)
+                return image
+        except Exception:
+            # HEIC and other unsupported formats: caller keeps the icon.
+            return None
+
+    def _ensure_thumb_worker(self):
+        worker = self._thumb_worker
+        if worker is None or not worker.is_alive():
+            self._thumb_worker = threading.Thread(
+                target=self._thumb_worker_loop, daemon=True,
+            )
+            self._thumb_worker.start()
+
+    def _thumb_worker_loop(self):
+        """Runs off the UI thread: generate thumbnails until told to stop."""
+        while True:
+            key = self._thumb_requests.get()
+            if key is None:
+                break
+            path, modify_date = key
+            image = self._make_thumbnail(path, THUMB_SIZE)
+            self._thumb_pending.discard(key)
+            if image is not None:
+                self._thumb_results.put((key, image))
+
+    def _start_thumb_polling(self):
+        if self._thumb_polling:
+            return
+        self._thumb_polling = True
+        self._poll_thumbs()
+
+    def _poll_thumbs(self):
+        """Runs on the UI thread: cache results and update visible tiles."""
+        try:
+            key, image = self._thumb_results.get_nowait()
+        except queue.Empty:
+            pass
+        else:
+            self._thumb_cache[key] = image
+            # Bound memory: evict oldest entries beyond the cap.
+            while len(self._thumb_cache) > THUMB_CACHE_LIMIT:
+                self._thumb_cache.pop(next(iter(self._thumb_cache)))
+            for index, label in list(self._tile_img_labels.items()):
+                info = self.files[index]
+                if (info.path, info.file_modify_date) == key:
+                    self._show_thumb(index, image)
+
+        if self.view_mode == "grid" and self.winfo_exists():
+            self.after(150, self._poll_thumbs)
+
+    def _show_thumb(self, index: int, image):
+        """Point a visible tile's image label at a cached thumbnail."""
+        label = self._tile_img_labels.get(index)
+        if label is None:
+            return
+        from utils.icons import _BoundCTkImage
+        label.configure(
+            image=_BoundCTkImage(light_image=image, dark_image=image,
+                                 size=image.size),
+            text="",
+        )
 
     # --- empty-state label ----------------------------------------------------
 

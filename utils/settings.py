@@ -7,7 +7,7 @@ file simply yields defaults instead of an error. No UI imports.
 
 import json
 
-from config import DATA_DIR
+from config import DATA_DIR, EXPLORER_VIEWS, EXPLORER_VIEW_DEFAULT
 from core.engines import ENGINE_NAMES
 
 SETTINGS_PATH = DATA_DIR / "settings.json"
@@ -17,6 +17,7 @@ DEFAULTS = {
     "recursive_scan": False,        # default for the Explorer recursive toggle
     "metadata_engine": "exiftool",  # engine key; must be in ENGINE_NAMES
     "backup_before_write": True,    # one-time .bak copy before first modification
+    "explorer_view": EXPLORER_VIEW_DEFAULT,  # Explorer list or tile grid
 }
 
 
@@ -35,6 +36,8 @@ def load_settings() -> dict:
                 elif key == "metadata_engine" and value in ENGINE_NAMES:
                     settings[key] = value
                 elif key == "backup_before_write" and isinstance(value, bool):
+                    settings[key] = value
+                elif key == "explorer_view" and value in EXPLORER_VIEWS:
                     settings[key] = value
     except (OSError, json.JSONDecodeError):
         pass

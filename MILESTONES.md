@@ -22,13 +22,40 @@
 | 7 — Verification and history | M7 | `core/verifier.py`, `utils/logger.py`, `ui/history_panel.py`, `core/processor.py`, `ui/monitor_panel.py`, `ui/main_window.py`, `main.py` | **Implemented** |
 | 8 — Polish | M8 | `config.py`, `utils/settings.py`, `utils/icons.py`, `ui/settings_panel.py`, `ui/main_window.py`, `ui/file_browser.py`, `core/exiftool.py`, `utils/logger.py`, `scripts/build_exe.ps1` | **Implemented** |
 | A — Engine seam & rename | Dual-engine plan A | `core/engines/*`, `core/metadata.py`, `core/processor.py`, `core/verifier.py`, `utils/settings.py`, `ui/*`, `config.py`, `scripts/build_exe.ps1` | **Implemented** |
-| C1 — Quick UX wins | Owner feedback 1, 3, 8 | `ui/monitor_panel.py`, `ui/settings_panel.py`, `ui/main_window.py`, `core/engines/*` | **In progress** |
-| C2 — Explorer performance | Owner feedback 2, 5 (partial) | `ui/file_browser.py` | **In progress** |
-| C3 — Explorer info + viewer merge | Owner feedback 4, 5 | `ui/file_browser.py`, `ui/metadata_panel.py`, `config.py`, `ui/main_window.py` | Planned |
+| C1 — Quick UX wins | Owner feedback 1, 3, 8 | `ui/monitor_panel.py`, `ui/settings_panel.py`, `ui/main_window.py`, `core/engines/*` | **Implemented** |
+| C2 — Explorer performance | Owner feedback 2, 5 (partial) | `ui/file_browser.py` | **Implemented** |
+| C3 — Explorer info + viewer merge | Owner feedback 4, 5 | `ui/file_browser.py`, `ui/metadata_panel.py`, `config.py`, `ui/main_window.py`, `utils/settings.py` | **Implemented** |
 | C4 — Color scheme redesign | Owner feedback 6 | `config.py` | Planned |
 | C5 — Dashboard | Owner feedback 7 | `ui/dashboard_panel.py`, `ui/main_window.py` | Planned |
 
 ## Phase C — UX and performance overhaul (owner feedback 2026-12-20)
+
+Phase C implementation notes (C1–C3, implemented and verified):
+
+- C1 (commit `538c7b9`): Monitor backup checkbox synced live with Settings;
+  window icon via `iconbitmap(APP_DIR/assets/icons/logo.ico)`; in-app
+  ExifTool update — `update_executable()` downloads the SourceForge
+  `exiftool-<version>_64.zip`, installs the full portable layout into
+  `DATA_DIR/tools/` (launcher renamed `exiftool.exe` + `exiftool_files/`),
+  verifies it runs, and switches the engine live; header Update button
+  appears only when outdated. DATA_DIR override wins on future startups.
+- C2 (commit `538c7b9`): virtualized file list — visible rows + overscan
+  only, fixed ROW_HEIGHT on a canvas window; selection state independent
+  of row widgets; Modified-date column added; header column order fixed
+  to match rows (Name … Modified Size).
+- C3: the Metadata Viewer page is merged into the Explorer (page removed
+  from `NAV_ITEMS`; the metadata preview stays under the file list; the
+  Settings shortcut is derived from `len(NAV_ITEMS)` instead of hardcoded).
+  List/Grid toggle in the list-card header; grid tiles are virtualized on
+  the same canvas pattern (fixed tile size, columns from canvas width);
+  thumbnails for images via Pillow on one worker thread, cached by
+  (path, mtime) with a 200-entry cap; unsupported formats (HEIC) and
+  videos keep the kind icon. `explorer_view` setting persists the choice.
+  Verified: 29 automated checks (viewer removal, Ctrl+6 binding, settings
+  validation/fallback, grid virtualization 30/300 tiles, thumbnails
+  generated and applied, selection survives re-render and mode switches,
+  scroll re-render, resize, empty folder) + C1/C2 regression suite, zero
+  callback errors.
 
 Owner-reported issues, prioritized by impact:
 

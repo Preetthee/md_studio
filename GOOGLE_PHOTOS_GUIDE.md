@@ -37,9 +37,10 @@ verification, and a history of what it did.
 1. **Open MD Studio** and go to **File Explorer**.
 2. Click **Browse** and pick the folder with your media. Tick
    **Include subfolders** if your clips live in nested folders.
-3. **(Optional but recommended)** click one file and open **Metadata Viewer**.
-   Yellow rows mean the embedded date disagrees with the filesystem date —
-   that is exactly the problem being fixed.
+3. **(Optional but recommended)** click one file: the **Metadata Preview**
+   under the file list compares the dates. Yellow rows mean the embedded
+   date disagrees with the filesystem date — that is exactly the problem
+   being fixed.
 4. Go to **Monitor**.
 5. Set **Copy from** to `FileModifyDate (filesystem)`.
 6. Under **Copy into**, leave **all four** boxes ticked:
@@ -82,8 +83,9 @@ verification, and a history of what it did.
 - Give Photos a little time after uploading; new items can take minutes to
   appear with correct dates.
 - To double-check a file without opening Photos, select it in MD Studio's
-  **Metadata Viewer**: the embedded dates should now equal the filesystem
-  date (no yellow mismatch rows).
+  File Explorer and read the **Metadata Preview** under the list: the
+  embedded dates should now equal the filesystem date (no yellow mismatch
+  rows).
 
 ## 5. Things that look like problems but are not
 
@@ -102,7 +104,7 @@ verification, and a history of what it did.
 
 | You want | Where |
 |---|---|
-| See which files have wrong dates | File Explorer → select file → Metadata Viewer |
+| See which files have wrong dates | File Explorer → select file → Metadata Preview |
 | Fix one file carefully | Metadata Editor → Validate / Dry run |
 | Fix many files | Monitor → FileModifyDate + all four boxes → Start batch |
 | Undo one file | Rename its `.bak` over the edited file |

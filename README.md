@@ -26,9 +26,10 @@ backup, and record the history of every batch.
 ## Features
 
 - **File Explorer** — browse a folder (optionally recursive), see icons,
-  sizes, and media types; select files to inspect.
-- **Metadata Viewer** — filesystem timestamps beside embedded timestamps,
-  with mismatches highlighted in yellow.
+  sizes, and media types; switch between a plain list and a tile grid with
+  image thumbnails (the choice is remembered); select files to inspect.
+- **Metadata preview** — built into the Explorer: filesystem timestamps
+  beside embedded timestamps, with mismatches highlighted in yellow.
 - **Metadata Editor** — pick a source timestamp and one or more destination
   tags, preview old → new values, validate, and dry-run without writing.
 - **Processing Monitor** — batch jobs with live progress, completed/failed/
@@ -159,8 +160,8 @@ main.py               entry point
 config.py             colours, navigation, extensions, paths
 core/                 pure logic: scanner, metadata, plans, batches,
                       verification, capabilities, engines/
-ui/                   CustomTkinter pages: explorer, viewer, editor,
-                      monitor, history, settings, main window
+ui/                   CustomTkinter pages: explorer, editor, monitor,
+                      history, settings, main window
 utils/                logging, history, settings, icon helpers
 assets/               icons
 tools/                bundled exiftool.exe

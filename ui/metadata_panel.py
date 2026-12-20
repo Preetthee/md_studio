@@ -1,9 +1,10 @@
-"""Metadata Viewer page: filesystem timestamps beside embedded metadata.
+"""Metadata preview panel (merged into the Explorer page in Phase C3).
 
 Filesystem values render instantly from FileInfo; embedded values are read
 on a worker thread and posted back through a queue. Only this class's UI
 thread touches widgets. Mismatched timestamps are highlighted in yellow —
-the core problem MD Studio exists to solve.
+the core problem MD Studio exists to solve. The separate Metadata Viewer
+page was removed; this panel is the single place timestamps are compared.
 """
 
 import queue
