@@ -157,9 +157,11 @@ MD Studio is dual-engine by design:
 - **ExifTool engine (default)** — drives the ExifTool executable (bundled
   copy preferred, system `exiftool` on PATH as fallback). Proven, covers
   every supported format today.
-- **Pure-Python engine (in progress)** — zero new dependencies: hand-rolled
-  EXIF IFD parsing/writing, an ISO-BMFF box walker for HEIC (read-only), and
-  hand-rolled EBML for MKV/WebM. MP4/MOV support comes first.
+- **Python (built-in) engine** — zero new dependencies and no executable
+  needed at all. Reads and writes MP4 / MOV / M4V natively via a hand-rolled
+  ISO-BMFF box walker: timestamps are patched in place, so a 12 GB clip is
+  fixed in milliseconds and the media payload is never rewritten. HEIC and
+  MKV/WebM support are planned next.
 
 The engine is selectable in **Settings**; the UI and core processing depend
 only on the `core/engines` interface, never on a concrete engine.

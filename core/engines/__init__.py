@@ -9,13 +9,15 @@ until the pure-Python engine is proven).
 
 from core.engines.base import ExecResult, MetadataEngine
 from core.engines.exiftool_engine import ExifToolEngine
+from core.engines.python_engine import PythonEngine
 
 # Machine names of the engines available in this build, in Settings order.
-ENGINE_NAMES = ("exiftool",)
+ENGINE_NAMES = ("exiftool", "python")
 
 # Human-readable labels shown in the UI, keyed by machine name.
 ENGINE_LABELS = {
     "exiftool": "ExifTool",
+    "python": "Python (built-in)",
 }
 
 
@@ -27,6 +29,8 @@ def create_engine(name: str = "exiftool") -> MetadataEngine:
     """
     if name == "exiftool":
         return ExifToolEngine()
+    if name == "python":
+        return PythonEngine()
     raise ValueError(f"Unknown metadata engine: {name!r}")
 
 
@@ -34,6 +38,7 @@ __all__ = [
     "ExecResult",
     "MetadataEngine",
     "ExifToolEngine",
+    "PythonEngine",
     "ENGINE_NAMES",
     "ENGINE_LABELS",
     "create_engine",

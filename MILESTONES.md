@@ -27,6 +27,51 @@
 | C3 — Explorer info + viewer merge | Owner feedback 4, 5 | `ui/file_browser.py`, `ui/metadata_panel.py`, `config.py`, `ui/main_window.py`, `utils/settings.py` | **Implemented** |
 | C4 — Color scheme redesign | Owner feedback 6 | `config.py`, `ui/*` | **Implemented** |
 | C5 — Dashboard | Owner feedback 7 | `ui/dashboard_panel.py`, `ui/main_window.py` | **Implemented** |
+| B — Pure-Python engine (MP4/MOV) | Dual-engine plan B | `core/engines/python_engine.py`, `core/engines/__init__.py`, `README.md` | **Implemented** |
+
+## Phase B — Pure-Python MP4/MOV engine (implemented 2026-12-21)
+
+New file `core/engines/python_engine.py` — `class PythonEngine(MetadataEngine)`,
+registered as `"python"` / "Python (built-in)" in `core/engines/__init__.py`
+(the Settings dropdown picks it up automatically; ExifTool stays the default).
+
+- **Zero dependencies, zero executables.** Hand-rolled ISO-BMFF box walker;
+  the engine source never references `subprocess` or an exiftool binary
+  (enforced by the smoke suite).
+- **In-place writes.** mvhd/tkhd/mdhd timestamps are fixed-size header
+  fields, so a write patches 4 or 8 bytes at a known offset and never
+  rewrites the media payload — verified on a 12.7 GB MP4 fixture: file size
+  unchanged, exactly 16 bytes differ (mvhd create+modify, both mdhd
+  creates). Handles 32-bit, 64-bit extended (length==1) and open-ended
+  (length==0) box sizes; large payloads are skipped by seeking.
+- **Tag mapping pinned empirically** against ExifTool 13.64/13.69 on a real
+  12.7 GB MP4: ExifTool reports mvhd as QuickTime CreateDate/ModifyDate and
+  mdhd as MediaCreateDate/MediaModifyDate; writing CreateDate/ModifyDate/
+  DateTimeOriginal through ExifTool lands in XMP and leaves mvhd stale, so
+  this engine writes the container itself (CreateDate→mvhd.creation_time,
+  ModifyDate→mvhd.modification_time, Media*→every mdhd, Track*→tkhd).
+  DateTimeOriginal has no native home in the MP4 family; the engine reports
+  and writes it as an alias of the movie creation date, keeping verification
+  self-consistent. Stored values are seconds since 1904-01-01 carrying the
+  wall clock as given — read-back reproduces the same string, matching how
+  ExifTool stores mdhd dates.
+- **`execute_command` is the native write path**: parses the same
+  `-DEST<SOURCE` args the processor builds (plus `-DEST=VALUE`), tolerates
+  `-overwrite_original`, and honours `-P` by restoring the file mtime after
+  patching. ExifTool exit-code semantics: warnings alone exit 0; only real
+  errors fail the run. Unsupported formats (e.g. .mkv) return honest errors;
+  reads return `{}`.
+- **`check_for_update` reports up to date** (the engine ships with the app,
+  no upstream), so the header badge stays green instead of "Update check
+  failed"; the base `update_executable` default applies.
+- **Verified:** 46-check smoke suite (registration, cross-engine read
+  equality on the real MP4, in-place write round-trips on v0 and v1 boxes,
+  `-P` preservation, BatchProcessor completed+verified with byte-identical
+  .bak backup, rerun idempotence, error paths, settings persistence, live
+  engine switching in the UI) + C/C3/C5 regression suites, zero callback
+  errors. Known benign difference: on multi-track files ExifTool surfaces
+  the second track's mdhd as MediaCreateDate, this engine reports the first
+  (values can differ by ~1 s); both are true container values.
 
 ## Phase C — UX and performance overhaul (owner feedback 2026-12-20)
 
