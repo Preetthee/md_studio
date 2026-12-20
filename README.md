@@ -96,25 +96,36 @@ Produces `dist\MD Studio\MD Studio.exe` (one-folder build). Bundled resources
 (`settings.json`, `logs/`) is written next to the `.exe`. The script uses the
 project venv when present and falls back to `python` on PATH otherwise.
 
+For the installer build, compile the Inno Setup script after the executable
+build (Inno Setup 6 required):
+
+```
+iscc /DMyAppVersion=1.1.0 scripts\installer\setup.iss
+```
+
+Produces `dist\MD-Studio-Setup-<version>.exe` (installs to Program Files,
+Start Menu shortcut, optional desktop icon, uninstaller).
+
 ## Cutting a release
 
 1. Commit everything you want in the release.
 2. Tag it and push the tag:
    ```
-   git tag v1.0.0
+   git tag v1.1.0
    git push origin main
-   git push origin v1.0.0
+   git push origin v1.1.0
    ```
 3. The **Release** workflow (`.github/workflows/release.yml`) builds the
-   Windows executable on GitHub's runners, zips it, and publishes the GitHub
-   Release with the zip attached — no manual steps.
-
-Users download the zip from the Releases page, extract it, and run
-`MD Studio.exe` inside the extracted folder (keep the folder intact: the
-executable needs the `assets/` and `tools/` directories beside it).
+   Windows executable on GitHub's runners and publishes the GitHub Release
+   with **two** assets attached — no manual steps:
+   - `MD-Studio-<tag>-windows-portable.zip` — extract, run `MD Studio.exe`
+     inside the folder (keep the folder intact: the executable needs the
+     `_internal/` directory beside it).
+   - `MD-Studio-Setup-<tag>.exe` — installer; installs MD Studio with a
+     Start Menu shortcut and an uninstaller.
 
 Manual alternative: **Releases → Create a new release**, choose the tag, and
-upload a zip of the built `dist\MD Studio` folder yourself.
+upload the zips you built yourself.
 
 ## Metadata engines
 

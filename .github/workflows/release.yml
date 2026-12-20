@@ -1,10 +1,12 @@
 name: Release
 
 # Publishing a release is done by pushing a version tag, e.g.:
-#   git tag v1.0.0
-#   git push origin v1.0.0
-# This workflow then builds the Windows executable, packages it as a zip,
-# and publishes the GitHub Release with the zip attached. No manual steps.
+#   git tag v1.1.0
+#   git push origin v1.1.0
+# This workflow then builds the Windows executable twice:
+#   - a portable ZIP (extract and run MD Studio.exe)
+#   - an installer EXE (Inno Setup, installs to Program Files)
+# and publishes the GitHub Release with both assets attached.
 
 on:
   push:
@@ -31,14 +33,30 @@ jobs:
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/build_exe.ps1
 
-      - name: Package release zip
+      - name: Package portable zip
         shell: pwsh
         run: |
-          $zip = "dist/MD-Studio-${{ github.ref_name }}-windows.zip"
+          $zip = "dist/MD-Studio-${{ github.ref_name }}-windows-portable.zip"
           Compress-Archive -Path "dist/MD Studio" -DestinationPath $zip
           Write-Host "Packaged $zip"
+
+      - name: Install Inno Setup (if not preinstalled)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+          }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /? > $null
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^v', ''
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DMyAppVersion=$version" "scripts\installer\setup.iss"
 
       - name: Create GitHub release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "${{ github.ref_name }}" "dist/MD-Studio-${{ github.ref_name }}-windows.zip" --title "MD Studio ${{ github.ref_name }}" --generate-notes
+        run: gh release create "${{ github.ref_name }}" "dist/MD-Studio-${{ github.ref_name }}-windows-portable.zip" "dist/MD-Studio-Setup-${{ github.ref_name }}.exe" --title "MD Studio ${{ github.ref_name }}" --generate-notes

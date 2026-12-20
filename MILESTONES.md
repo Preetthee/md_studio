@@ -24,6 +24,15 @@
 | A — Engine seam & rename | Dual-engine plan A | `core/engines/*`, `core/metadata.py`, `core/processor.py`, `core/verifier.py`, `utils/settings.py`, `ui/*`, `config.py`, `scripts/build_exe.ps1` | **Implemented** |
 
 Release automation notes (implemented):
+- Dual release artifacts: the Release workflow now attaches a portable ZIP
+  (`MD-Studio-<tag>-windows-portable.zip`) and an Inno Setup installer
+  (`MD-Studio-Setup-<tag>.exe`). Installer script: `scripts/installer/setup.iss`
+  (version injected via /DMyAppVersion from the tag; installs to Program
+  Files, Start Menu shortcut, optional desktop icon, uninstaller; MIT
+  license shown during setup). `assets/icons/logo.ico` generated from
+  logo.png and used for the exe icon and installer icon; workflow installs
+  Inno Setup via choco if the runner lacks it. Locally verified: build with
+  icon, ISCC compile, silent install + app launch + uninstall.
 - `.github/workflows/release.yml`: on `v*` tag push, builds the exe on a
   GitHub windows-latest runner, zips `dist/MD Studio`, and publishes the
   GitHub Release via `gh release create --generate-notes`. Pushing a tag is

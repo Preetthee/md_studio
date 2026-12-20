@@ -22,6 +22,7 @@ $python = if (Test-Path $venvPython) { $venvPython } else { "python" }
     --noconfirm `
     --name "MD Studio" `
     --windowed `
+    --icon "assets\icons\logo.ico" `
     --add-data "assets;assets" `
     --add-data "tools;tools" `
     --collect-all customtkinter `
