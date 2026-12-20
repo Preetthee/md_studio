@@ -23,18 +23,40 @@ backup, and record the history of every batch.
 
 ---
 
+## Screenshots
+
+**File Explorer** — list view with the metadata preview docked on the right;
+mismatched timestamps are highlighted in yellow:
+
+![File Explorer](assets/screenshots/explorer.png)
+
+**Tile grid** — the same folder as tiles with thumbnails (the choice is
+remembered between launches):
+
+![Grid view](assets/screenshots/explorer-grid.png)
+
+**Metadata Editor** — pick source and destination tags, then run the batch:
+
+![Metadata Editor](assets/screenshots/metadata-editor.png)
+
+**Dashboard** — engine status, folder stats, last batch, recent activity:
+
+![Dashboard](assets/screenshots/dashboard.png)
+
+---
+
 ## Features
 
 - **File Explorer** — browse a folder (optionally recursive), see icons,
   sizes, and media types; switch between a plain list and a tile grid with
   image thumbnails (the choice is remembered); select files to inspect.
-- **Metadata preview** — built into the Explorer: filesystem timestamps
-  beside embedded timestamps, with mismatches highlighted in yellow.
+- **Metadata preview** — docked beside the Explorer list: filesystem
+  timestamps next to embedded timestamps, with mismatches highlighted in
+  yellow.
 - **Metadata Editor** — pick a source timestamp and one or more destination
-  tags, preview old → new values, validate, and dry-run without writing.
-- **Processing Monitor** — batch jobs with live progress, completed/failed/
-  skipped counters, pause/resume and cancel (only at file boundaries), and a
-  colour-coded activity log.
+  tags, then batch-process the loaded folder with live progress,
+  completed/failed/skipped counters, pause/resume and cancel (only at file
+  boundaries), and a colour-coded activity log.
 - **Verification** — every successful write is re-read and compared; a file
   whose tags did not take is reported as failed with the offending tags.
 - **History** — every finished batch is recorded (capped at 100 jobs) with
@@ -43,7 +65,7 @@ backup, and record the history of every batch.
 - **Backup before write** — a one-time `.bak` copy is made beside each file
   before its first modification; existing backups are never overwritten.
   Disable in Settings if disk space is tight.
-- **Themes & shortcuts** — dark/light themes, Ctrl+1..7 page switching,
+- **Themes & shortcuts** — dark/light themes, Ctrl+1..5 page switching,
   Ctrl+R update check.
 
 ## How a batch works
@@ -160,10 +182,11 @@ main.py               entry point
 config.py             colours, navigation, extensions, paths
 core/                 pure logic: scanner, metadata, plans, batches,
                       verification, capabilities, engines/
-ui/                   CustomTkinter pages: explorer, editor, monitor,
-                      history, settings, main window
+ui/                   CustomTkinter pages: dashboard, explorer (with the
+                      metadata preview), metadata editor, history, settings,
+                      main window
 utils/                logging, history, settings, icon helpers
-assets/               icons
+assets/               icons and README screenshots
 tools/                bundled exiftool.exe
 scripts/              build and icon tooling
 ```

@@ -118,8 +118,7 @@ def apply_theme(name: str) -> None:
 NAV_ITEMS = [
     ("dashboard", "Dashboard"),
     ("explorer", "File Explorer"),
-    ("editor", "Metadata Editor"),
-    ("monitor", "Monitor"),
+    ("monitor", "Metadata Editor"),
     ("history", "History"),
 ]
 
@@ -129,8 +128,7 @@ DEFAULT_PAGE = "explorer"
 PAGE_TITLES = {
     "dashboard": "Dashboard",
     "explorer": "File Explorer",
-    "editor": "Metadata Editor",
-    "monitor": "Processing Monitor",
+    "monitor": "Metadata Editor",
     "history": "History",
     "settings": "Settings",
 }
@@ -138,8 +136,7 @@ PAGE_TITLES = {
 PAGE_SUBTITLES = {
     "dashboard": "Overview and recent activity.",
     "explorer": "Browse and inspect your media files.",
-    "editor": "Configure source and destination tags.",
-    "monitor": "Observe active operations.",
+    "monitor": "Configure source and destination tags, then batch-process files.",
     "history": "Review previous processing jobs.",
     "settings": "Configure the application.",
 }
@@ -147,7 +144,6 @@ PAGE_SUBTITLES = {
 NAV_ICONS = {
     "dashboard": "\u25a6",      # ▦
     "explorer": "\U0001f4c1",   # 📁
-    "editor": "\u270e",         # ✎
     "monitor": "\u23f1",        # ⏱
     "history": "\U0001f558",    # 🕘
     "settings": "\u2699",       # ⚙

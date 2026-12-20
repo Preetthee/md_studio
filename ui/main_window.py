@@ -22,7 +22,6 @@ from config import (
 )
 from core.engines import create_engine
 from ui.dashboard_panel import DashboardPanel
-from ui.editor_panel import EditorPanel
 from ui.file_browser import FileBrowser
 from ui.history_panel import HistoryPanel
 from ui.metadata_panel import MetadataPanel
@@ -226,11 +225,10 @@ class MainWindow(ctk.CTk):
         self.dashboard_panel = None
         self.file_browser = None
         self.metadata_panel = None
-        self.editor_panel = None
         self.monitor_panel = None
         self.history_panel = None
         self.settings_panel = None
-        self._explorer_body = None
+        self._explorer_side = None
 
         keys = [key for key, _ in NAV_ITEMS] + ["settings"]
         for key in keys:
@@ -274,19 +272,27 @@ class MainWindow(ctk.CTk):
                 )
                 self.dashboard_panel.pack(fill="both", expand=True)
             elif key == "explorer":
+                # File list on the left; the metadata preview is docked to
+                # the right of the list (owner request, post-C5).
+                split = ctk.CTkFrame(body, fg_color="transparent")
+                split.pack(fill="both", expand=True)
+
                 self.file_browser = FileBrowser(
-                    body,
+                    split,
                     on_file_selected=self._on_file_selected,
                     on_files_changed=self._on_files_changed,
                     on_view_change=self._on_view_change,
                     recursive_default=bool(self.settings.get("recursive_scan", False)),
                     view=str(self.settings.get("explorer_view", "list")),
                 )
-                self.file_browser.pack(fill="both", expand=True)
-                self._explorer_body = body
-            elif key == "editor":
-                self.editor_panel = EditorPanel(body, self.engine)
-                self.editor_panel.pack(fill="both", expand=True)
+                self.file_browser.pack(side="left", fill="both", expand=True)
+
+                # Fixed-width column; propagate off so the metadata panel
+                # cannot widen it with long timestamps.
+                self._explorer_side = ctk.CTkFrame(split, width=320,
+                                                  fg_color="transparent")
+                self._explorer_side.pack(side="right", fill="y")
+                self._explorer_side.pack_propagate(False)
             elif key == "monitor":
                 self.monitor_panel = MonitorPanel(
                     body,
@@ -314,10 +320,9 @@ class MainWindow(ctk.CTk):
                 )
                 placeholder.pack(pady=40)
 
-        # One shared metadata panel, packed under the file list on the
-        # Explorer page. The former Metadata Viewer page was merged into
-        # the Explorer in Phase C3 — the comparison lives right below the
-        # list, where selection happens.
+        # One shared metadata panel, docked to the right of the file list on
+        # the Explorer page. The former Metadata Viewer page was merged into
+        # the Explorer in Phase C3, and moved beside the list post-C5.
         self.metadata_panel = MetadataPanel(self, self.engine, compact=True)
 
         # Keep the two backup checkboxes (Monitor and Settings) in sync.
@@ -355,11 +360,10 @@ class MainWindow(ctk.CTk):
         self.dashboard_panel = None
         self.file_browser = None
         self.metadata_panel = None
-        self.editor_panel = None
         self.monitor_panel = None
         self.history_panel = None
         self.settings_panel = None
-        self._explorer_body = None
+        self._explorer_side = None
 
         self.settings = load_settings()
         apply_theme(self.settings["appearance"])
@@ -403,10 +407,11 @@ class MainWindow(ctk.CTk):
             self.dashboard_panel.refresh()
 
     def _place_metadata_panel(self, key):
-        """Pack the shared metadata panel under the Explorer file list."""
+        """Dock the shared metadata panel to the right of the Explorer list."""
         self.metadata_panel.pack_forget()
-        if key == "explorer":
-            self.metadata_panel.pack(fill="x", pady=(12, 0), in_=self._explorer_body)
+        if key == "explorer" and self._explorer_side is not None:
+            self.metadata_panel.pack(fill="both", expand=True,
+                                     in_=self._explorer_side)
 
     def show_status(self, message, color=None):
         """Update the bottom-bar status text."""
@@ -429,8 +434,6 @@ class MainWindow(ctk.CTk):
         self.selected_file = file_info
         if self.metadata_panel is not None:
             self.metadata_panel.show_file(file_info)
-        if self.editor_panel is not None:
-            self.editor_panel.show_file(file_info)
         self.show_status(f"Selected {file_info.name}")
 
     def _record_job(self, summary: dict):

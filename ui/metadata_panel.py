@@ -1,4 +1,4 @@
-"""Metadata preview panel (merged into the Explorer page in Phase C3).
+"""Metadata preview panel (docked right of the Explorer list).
 
 Filesystem values render instantly from FileInfo; embedded values are read
 on a worker thread and posted back through a queue. Only this class's UI
