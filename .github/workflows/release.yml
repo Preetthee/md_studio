@@ -67,4 +67,12 @@ jobs:
       - name: Create GitHub release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "${{ github.ref_name }}" "dist/MD-Studio-${{ github.ref_name }}-windows-portable.zip" "dist/MD-Studio-Setup-${{ github.ref_name }}.exe" --title "MD Studio ${{ github.ref_name }}" --generate-notes
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = $tag -replace '^v', ''
+          $portable = "dist/MD-Studio-$tag-windows-portable.zip"
+          $setup = "dist/MD-Studio-Setup-$version.exe"
+          if (-not (Test-Path $portable)) { throw "Missing $portable" }
+          if (-not (Test-Path $setup)) { throw "Missing $setup" }
+          gh release create $tag $portable $setup --title "MD Studio $tag" --generate-notes
