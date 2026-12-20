@@ -252,6 +252,11 @@ class FileBrowser(ctk.CTkFrame):
         )
 
         self.list_window.bind("<Configure>", self._on_window_configure)
+        # Children (rows/tiles) swallow wheel events; bind the frame too so
+        # the wheel works over gaps and empty areas inside the window.
+        self.list_window.bind("<MouseWheel>", self._on_wheel)
+        self.list_window.bind("<Button-4>", self._on_wheel)
+        self.list_window.bind("<Button-5>", self._on_wheel)
         self.list_canvas.bind("<Configure>", self._on_canvas_configure)
         self.list_canvas.bind("<MouseWheel>", self._on_wheel)
         self.list_canvas.bind("<Button-4>", self._on_wheel)   # Linux up
@@ -358,6 +363,10 @@ class FileBrowser(ctk.CTkFrame):
             height = max(1, len(self.files) * ROW_HEIGHT)
         try:
             self.list_canvas.configure(scrollregion=(0, 0, width, height))
+            # The canvas window frame clips its children: a frame left at
+            # its natural size (200px) hides every row/tile placed below it.
+            # Force the item to the full content height so nothing clips.
+            self.list_canvas.itemconfigure(self._window_id, height=height)
         except tk.TclError:
             pass
 
