@@ -1,0 +1,154 @@
+# MD Studio
+
+**Fix the dates inside your media files — in bulk, with proof.**
+
+MD Studio is a Windows desktop application for inspecting, editing, and
+batch-fixing the timestamp metadata embedded in images and videos. It exists
+for one core problem: media whose embedded dates disagree with the filesystem
+date, so tools like Google Photos display the wrong moment (often "now", the
+upload time) instead of when the media was actually created.
+
+The project began with a single command-line fix:
+
+```
+exiftool "-AllDates<FileModifyDate" "-MediaCreateDate<FileModifyDate" -overwrite_original .
+```
+
+MD Studio turns that workflow into a safe, visible application: preview every
+change before writing, verify every write by re-reading, keep a one-time
+backup, and record the history of every batch.
+
+**New here with the Google Photos date problem?** Start with the step-by-step
+[Google Photos Guide](GOOGLE_PHOTOS_GUIDE.md).
+
+---
+
+## Features
+
+- **File Explorer** — browse a folder (optionally recursive), see icons,
+  sizes, and media types; select files to inspect.
+- **Metadata Viewer** — filesystem timestamps beside embedded timestamps,
+  with mismatches highlighted in yellow.
+- **Metadata Editor** — pick a source timestamp and one or more destination
+  tags, preview old → new values, validate, and dry-run without writing.
+- **Processing Monitor** — batch jobs with live progress, completed/failed/
+  skipped counters, pause/resume and cancel (only at file boundaries), and a
+  colour-coded activity log.
+- **Verification** — every successful write is re-read and compared; a file
+  whose tags did not take is reported as failed with the offending tags.
+- **History** — every finished batch is recorded (capped at 100 jobs) with
+  source, destinations, counts, elapsed time, and exportable plain-text
+  reports.
+- **Backup before write** — a one-time `.bak` copy is made beside each file
+  before its first modification; existing backups are never overwritten.
+  Disable in Settings if disk space is tight.
+- **Themes & shortcuts** — dark/light themes, Ctrl+1..7 page switching,
+  Ctrl+R update check.
+
+## How a batch works
+
+1. For each file, MD Studio reads its current embedded timestamps.
+2. It computes the planned old → new values (source tag → destination tags)
+   and skips files that already match.
+3. It creates the `.bak` backup once, then writes the tags in place.
+4. It re-reads the file and verifies every destination took its new value.
+5. The result (completed / failed / skipped, with reasons) is logged, and
+   the job is recorded in History.
+
+Unsupported destinations are handled honestly: if a format cannot store a
+tag, the file is processed with the supported tags and the result says so —
+for example `Applied 3 tag(s), verified. MediaCreateDate not writable in
+PNG.`
+
+## Supported formats and writable tags
+
+| Format family | DateTimeOriginal | CreateDate | ModifyDate | MediaCreateDate |
+|---|---|---|---|---|
+| JPEG / PNG | yes | yes | yes | **no** (no such field in the format) |
+| MP4 / MOV / M4V (QuickTime family) | yes | yes | yes | yes (all tracks) |
+| HEIC | read-only in-app (write support planned) | | | |
+| MKV / WebM | planned (pure-Python engine) | | | |
+
+Unknown formats are treated as fully writable, so nothing regresses for
+formats that have not been measured.
+
+## Running from source
+
+Requirements: Python 3.10+ on Windows.
+
+```
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe main.py
+```
+
+Dependencies are intentionally minimal: **CustomTkinter** (UI) and **Pillow**
+(icon tinting only). The metadata engines add no further packages.
+
+## Building the Windows executable
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
+```
+
+Produces `dist\MD Studio\MD Studio.exe` (one-folder build). Bundled resources
+(`assets/`, `tools/`) ship alongside the executable; user data
+(`settings.json`, `logs/`) is written next to the `.exe`.
+
+## Metadata engines
+
+MD Studio is dual-engine by design:
+
+- **ExifTool engine (default)** — drives the ExifTool executable (bundled
+  copy preferred, system `exiftool` on PATH as fallback). Proven, covers
+  every supported format today.
+- **Pure-Python engine (in progress)** — zero new dependencies: hand-rolled
+  EXIF IFD parsing/writing, an ISO-BMFF box walker for HEIC (read-only), and
+  hand-rolled EBML for MKV/WebM. MP4/MOV support comes first.
+
+The engine is selectable in **Settings**; the UI and core processing depend
+only on the `core/engines` interface, never on a concrete engine.
+
+## Settings
+
+Stored in `settings.json` next to the app:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `appearance` | `dark` | Theme (`dark` or `light`). |
+| `recursive_scan` | `false` | Explorer subfolder scan default. |
+| `metadata_engine` | `exiftool` | Active metadata engine. |
+| `backup_before_write` | `true` | Create `.bak` backups before first write. |
+
+## Project layout
+
+```
+main.py               entry point
+config.py             colours, navigation, extensions, paths
+core/                 pure logic: scanner, metadata, plans, batches,
+                      verification, capabilities, engines/
+ui/                   CustomTkinter pages: explorer, viewer, editor,
+                      monitor, history, settings, main window
+utils/                logging, history, settings, icon helpers
+assets/               icons
+tools/                bundled exiftool.exe
+scripts/              build and icon tooling
+```
+
+## Credits
+
+- **ExifTool** by Phil Harvey — the original engine behind this project and
+  its default engine. Dual-licensed under the Artistic License or the GNU
+  GPL. https://exiftool.org
+- **CustomTkinter** by Tom Schulce — modern-looking Tkinter widgets.
+  https://github.com/TomSchulke/customtkinter
+- **Pillow** — Python Imaging Library fork, used only for icon tinting.
+  https://python-pillow.org
+- **PyInstaller** — freezes the app into a Windows executable.
+  https://pyinstaller.org
+- **Python** — the language this is written in. https://python.org
+
+## License
+
+MIT — see [LICENSE](LICENSE). Third-party components retain their own
+licenses as noted above.

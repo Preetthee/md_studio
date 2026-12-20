@@ -16,3 +16,6 @@ settings.json
 build/
 dist/
 *.spec
+
+# Backup copies made beside media files by batch runs
+*.bak
