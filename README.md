@@ -97,7 +97,9 @@ formats that have not been measured.
 
 ## Running from source
 
-Requirements: Python 3.10+ on Windows.
+Requirements: Python 3.10+ on Windows or macOS.
+
+Windows:
 
 ```
 python -m venv .venv
@@ -105,10 +107,23 @@ python -m venv .venv
 .venv\Scripts\python.exe main.py
 ```
 
-Dependencies are intentionally minimal: **CustomTkinter** (UI) and **Pillow**
-(icon tinting only). The metadata engines add no further packages.
+macOS:
 
-## Building the Windows executable
+```
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python main.py
+```
+
+Dependencies are intentionally minimal: **CustomTkinter** (UI) and **Pillow**
+(icon tinting only). The metadata engines add no further packages. On macOS,
+the built-in Python engine fixes MP4/MOV/M4V videos with no extra installs;
+for images, install ExifTool (`brew install exiftool`) or use the in-app
+updater on the Settings page.
+
+## Building the executables
+
+Windows:
 
 ```
 powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
@@ -129,6 +144,25 @@ iscc /DMyAppVersion=1.1.0 scripts\installer\setup.iss
 Produces `dist\MD-Studio-Setup-<version>.exe` (installs to Program Files,
 Start Menu shortcut, optional desktop icon, uninstaller).
 
+macOS (any Mac with Python 3.10+; PyInstaller cannot cross-compile):
+
+```
+bash scripts/build_mac.sh
+```
+
+Produces `dist/MD Studio/MD Studio.app` (one-folder build). User data lives
+in `~/Library/Application Support/MD Studio`, so the bundle itself is never
+written to. ExifTool is not bundled: the built-in engine covers MP4/MOV with
+zero installs, and a system or Homebrew `exiftool` is picked up from PATH
+when present.
+
+### Running the downloaded .app (Gatekeeper)
+
+A `.app` downloaded from the internet is quarantined by macOS the first time.
+If it refuses to open with "MD Studio cannot be opened because the developer
+cannot be verified": select the app in Finder, **right-click → Open**, and
+confirm once. After that it opens normally.
+
 ## Cutting a release
 
 1. Commit everything you want in the release.
@@ -138,14 +172,17 @@ Start Menu shortcut, optional desktop icon, uninstaller).
    git push origin main
    git push origin v1.1.0
    ```
-3. The **Release** workflow (`.github/workflows/release.yml`) builds the
-   Windows executable on GitHub's runners and publishes the GitHub Release
-   with **two** assets attached — no manual steps:
+3. The **Release** workflow (`.github/workflows/release.yml`) builds on
+   GitHub's runners and publishes the GitHub Release — no manual steps:
    - `MD-Studio-<tag>-windows-portable.zip` — extract, run `MD Studio.exe`
      inside the folder (keep the folder intact: the executable needs the
      `_internal/` directory beside it).
    - `MD-Studio-Setup-<tag>.exe` — installer; installs MD Studio with a
      Start Menu shortcut and an uninstaller.
+   - `MD-Studio-<tag>-macos-arm64.zip` — Apple Silicon Macs (M1 and newer).
+   - `MD-Studio-<tag>-macos-intel.zip` — Intel Macs.
+   Both Mac zips contain `MD Studio.app`; keep the folder intact and see the
+   Gatekeeper note above for the first launch.
 
 Manual alternative: **Releases → Create a new release**, choose the tag, and
 upload the zips you built yourself.

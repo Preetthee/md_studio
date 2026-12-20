@@ -335,7 +335,12 @@ class PythonEngine(MetadataEngine):
                 if src == "FileModifyDate":
                     value = datetime.fromtimestamp(stat_before.st_mtime)
                 elif src == "FileCreateDate":
-                    value = datetime.fromtimestamp(stat_before.st_ctime)
+                    # st_birthtime is the real creation time on macOS; on
+                    # other platforms it is absent and st_ctime is the
+                    # best available equivalent.
+                    created = getattr(stat_before, "st_birthtime",
+                                       stat_before.st_ctime)
+                    value = datetime.fromtimestamp(created)
                 else:
                     if embedded is None:
                         embedded = self.read_metadata_json(path)

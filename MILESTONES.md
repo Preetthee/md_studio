@@ -73,6 +73,48 @@ registered as `"python"` / "Python (built-in)" in `core/engines/__init__.py`
   the second track's mdhd as MediaCreateDate, this engine reports the first
   (values can differ by ~1 s); both are true container values.
 
+## macOS port (implemented 2026-12-21)
+
+The app now builds and runs on macOS; releases ship Mac `.app` zips built by
+CI (owner decision: CI builds it, real-Mac verification is a one-time check).
+
+- **`config.py` data dir is platform-aware.** Windows unchanged (project
+  root in dev, exe dir when frozen). macOS: `~/Library/Application Support/
+  MD Studio` so a frozen `.app` never writes inside its bundle. Other Unix:
+  XDG-style `~/.config/md_studio` when frozen. `.gitattributes` pins `*.sh`
+  to LF so bash scripts survive any checkout platform.
+- **ExifTool engine is platform-aware.** Executable names use an
+  `EXE_SUFFIX` (`.exe` only on Windows); discovery order unchanged
+  (DATA_DIR override → bundled → PATH). `update_executable` dispatches:
+  Windows keeps the portable zip install; macOS/Unix downloads the official
+  `Image-ExifTool-<v>.tar.gz` from SourceForge (URL verified live), unpacks
+  the full Perl layout into `DATA_DIR/tools/`, sets the exec bit, verifies,
+  and switches. The built-in Python engine needs nothing on macOS — MP4/MOV
+  fixes work with zero installs.
+- **Window icon.** Windows keeps `iconbitmap(logo.ico)`; macOS uses
+  `iconphoto` with the bundled `logo.png` (iconbitmap is Windows-only),
+  with a held reference so Tk never garbage-collects the photo.
+  `scripts/make_icns.py` builds `assets/icons/logo.icns` (PNG-compressed
+  icp4/icp5/ic07/ic08/ic09 slots) for the PyInstaller `--icon` on Mac;
+  PyInstaller ignores an unreadable icon rather than failing, so worst case
+  is the default bundle icon.
+- **Honest timestamps.** `FileCreateDate` source in the Python engine uses
+  `st_birthtime` when available (real creation time on macOS) and falls
+  back to `st_ctime` elsewhere.
+- **CI.** `release.yml` gains a `macos-build` job (matrix: `macos-latest`
+  arm64 + `macos-15-intel` x86_64 — macos-13 was retired Dec 2025). It
+  waits for the Windows job to create the release, then runs
+  `scripts/build_mac.sh` (PyInstaller onedir, no bundled ExifTool) and
+  attaches `MD-Studio-<tag>-macos-arm64.zip` / `-intel.zip` via
+  `gh release upload`. PyInstaller cannot cross-compile, hence two builds.
+- **Verified on Windows:** config/engines/UI imports, all smoke suites
+  (B 46, C 20, C3 31, C5 14) green, tarball download+unpack dry-run
+  (1261 files, `exiftool` Perl script with correct shebang + exec bit),
+  workflow YAML parses with the expected job shape.
+- **Pending real-Mac checks:** first tag push exercises both CI jobs; then
+  launch the `.app`, Gatekeeper right-click→Open once, engine switch, and
+  the Google Photos display check on macOS.
+
 ## Phase C — UX and performance overhaul (owner feedback 2026-12-20)
 
 Phase C implementation notes (C1–C3, implemented and verified):

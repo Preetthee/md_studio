@@ -6,6 +6,7 @@ before buttons that reference them, so nothing dangles at startup.
 """
 
 import queue
+import sys
 import threading
 
 import customtkinter as ctk
@@ -89,14 +90,25 @@ class MainWindow(ctk.CTk):
     def _set_window_icon(self):
         """Use the app logo for the title bar and taskbar.
 
-        Without this, Tkinter shows its default feather icon. The .ico is a
-        bundled resource, so the same path works frozen (APP_DIR is the
-        PyInstaller bundle directory).
+        Without this, Tkinter shows its default feather icon. Windows uses
+        iconbitmap with the bundled .ico; macOS uses iconphoto with the
+        bundled PNG (iconbitmap is Windows-only). The assets are bundled,
+        so the same paths work frozen (APP_DIR is the bundle directory).
         """
         try:
-            icon_path = APP_DIR / "assets" / "icons" / "logo.ico"
-            if icon_path.exists():
-                self.iconbitmap(str(icon_path))
+            if sys.platform == "win32":
+                icon_path = APP_DIR / "assets" / "icons" / "logo.ico"
+                if icon_path.exists():
+                    self.iconbitmap(str(icon_path))
+            else:
+                import tkinter
+                icon_path = APP_DIR / "assets" / "icons" / "logo.png"
+                if icon_path.exists():
+                    # iconphoto(True) ties the photo to the window, but keep
+                    # our own reference so Tk can never garbage it.
+                    photo = tkinter.PhotoImage(file=str(icon_path))
+                    self._window_icon = photo
+                    self.iconphoto(True, photo)
         except Exception:
             # A missing or unsupported icon must never block startup.
             pass

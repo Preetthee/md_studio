@@ -3,10 +3,15 @@ name: Release
 # Publishing a release is done by pushing a version tag, e.g.:
 #   git tag v1.1.0
 #   git push origin v1.1.0
-# This workflow then builds the Windows executable twice:
-#   - a portable ZIP (extract and run MD Studio.exe)
-#   - an installer EXE (Inno Setup, installs to Program Files)
-# and publishes the GitHub Release with both assets attached.
+# This workflow then builds:
+#   - Windows: a portable ZIP (extract and run MD Studio.exe) and an
+#     installer EXE (Inno Setup, installs to Program Files). The Windows
+#     job creates the GitHub Release with the full changelog as its body.
+#   - macOS: two ZIPs (Apple Silicon and Intel), each holding the PyInstaller
+#     .app. These jobs wait for the Windows release to exist, then attach
+#     their archive with `gh release upload`. ExifTool is not bundled on
+#     macOS: the built-in Python engine covers MP4/MOV with zero installs,
+#     and a Homebrew exiftool is used from PATH when present.
 
 on:
   push:
@@ -90,3 +95,46 @@ jobs:
           }
           $notes = "## What's changed`n`n$changelog"
           gh release create $tag $portable $setup --title "MD Studio $tag" --notes $notes
+
+  # macOS builds run after the Windows job has created the release, then
+  # attach their archives. Two runners: macos-latest is Apple Silicon,
+  # macos-15-intel is the last x86_64 label (macos-13 was retired Dec 2025).
+  # PyInstaller cannot cross-compile, hence one build per architecture.
+  macos-build:
+    needs: windows-build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runs-on: macos-latest
+            arch: arm64
+          - runs-on: macos-15-intel
+            arch: intel
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history + tags: build scripts and assets must match the tag.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Build app
+        run: bash scripts/build_mac.sh
+
+      - name: Package zip
+        run: |
+          cd dist
+          zip -qry "MD-Studio-${{ github.ref_name }}-macos-${{ matrix.arch }}.zip" "MD Studio"
+
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.ref_name }}" \
+            "dist/MD-Studio-${{ github.ref_name }}-macos-${{ matrix.arch }}.zip"

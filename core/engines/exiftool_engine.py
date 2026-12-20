@@ -1,16 +1,21 @@
 """ExifTool metadata engine (Phase A).
 
 The original ExifTool integration, moved verbatim from core/exiftool.py
-behind the MetadataEngine interface. Behavior is unchanged: bundled
-tools/exiftool.exe is preferred, with a system-wide exiftool on PATH as
-fallback, plus the upstream version check used by the header badge.
+behind the MetadataEngine interface. On Windows the bundled
+tools/exiftool.exe is preferred; on macOS/Unix the same names without the
+.exe suffix are checked (DATA_DIR/tools override, then APP_DIR/tools, then
+a system-wide exiftool on PATH — typically from Homebrew). The upstream
+version check used by the header badge is shared by all platforms.
 """
 
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
+import tarfile
 import urllib.error
 import urllib.request
 import zipfile
@@ -19,6 +24,11 @@ from pathlib import Path
 from config import APP_DIR, DATA_DIR
 
 from core.engines.base import ExecResult, MetadataEngine
+
+IS_WINDOWS = sys.platform == "win32"
+# The ExifTool program is "exiftool.exe" on Windows and "exiftool" (a Perl
+# script) everywhere else.
+EXE_SUFFIX = ".exe" if IS_WINDOWS else ""
 
 LATEST_VERSION_URL = "https://exiftool.org/"
 # SourceForge distributes the Windows build as a zip (the site links to
@@ -32,6 +42,14 @@ EXIFTOOL_ZIP_URL = (
     "https://sourceforge.net/projects/exiftool/files/"
     "exiftool-{version}_64.zip/download"
 )
+# macOS (and other Unix-like) platforms get the classic Perl tarball:
+# Image-ExifTool-<version>.tar.gz holding one folder with the "exiftool"
+# script and its .pm modules. It runs against the system Perl, which ships
+# with macOS.
+EXIFTOOL_TAR_URL = (
+    "https://sourceforge.net/projects/exiftool/files/"
+    "Image-ExifTool-{version}.tar.gz/download"
+)
 
 
 class ExifToolEngine(MetadataEngine):
@@ -43,9 +61,10 @@ class ExifToolEngine(MetadataEngine):
     def __init__(self):
         # A previously updated copy (DATA_DIR/tools) wins over the bundled
         # one, so in-app updates persist across restarts and reinstalls.
-        override_exiftool = DATA_DIR / "tools" / "exiftool.exe"
+        exe_name = f"exiftool{EXE_SUFFIX}"
+        override_exiftool = DATA_DIR / "tools" / exe_name
         # Then the bundled copy (works when frozen by PyInstaller), then PATH.
-        bundled_exiftool = APP_DIR / "tools" / "exiftool.exe"
+        bundled_exiftool = APP_DIR / "tools" / exe_name
 
         self.executable = None
 
@@ -150,14 +169,14 @@ class ExifToolEngine(MetadataEngine):
         return result
 
     def update_executable(self) -> dict:
-        """Download the official Windows ExifTool and switch to it.
+        """Install the newest official ExifTool for this platform.
 
-        Fetches the version-specific 64-bit zip from SourceForge and installs
-        the full portable layout into DATA_DIR/tools/ (writable even when
-        the app is frozen): the launcher renamed to exiftool.exe plus the
-        exiftool_files/ folder beside it. Verifies the new copy runs, then
-        points this engine at it. The new copy wins on every future startup.
-        Never raises: failures return ok=False with a reason.
+        Windows downloads the 64-bit portable zip; macOS downloads the Perl
+        tarball (runs against the system Perl). Either way the new copy is
+        installed into DATA_DIR/tools/ (writable even when the app is
+        frozen), verified to run, and pointed at by this engine. The new
+        copy wins on every future startup. Never raises: failures return
+        ok=False with a reason.
         """
         latest, error = self.get_latest_version()
         if not latest:
@@ -165,12 +184,36 @@ class ExifToolEngine(MetadataEngine):
                     "message": error or "Could not determine the latest version.",
                     "version": None}
 
-        url = EXIFTOOL_ZIP_URL.format(version=latest)
+        if IS_WINDOWS:
+            return self._update_from_zip(latest)
+        return self._update_from_tarball(latest)
+
+    @staticmethod
+    def _download(url: str, timeout: int = 120):
+        """Fetch a URL and return its bytes, or (None, error message)."""
         try:
             request = urllib.request.Request(url, headers={"User-Agent": "MD Studio"})
-            with urllib.request.urlopen(request, timeout=120) as response:
-                data = response.read()
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.read(), None
         except (urllib.error.URLError, OSError) as download_error:
+            return None, str(download_error)
+
+    def _install_and_switch(self, target: Path) -> dict:
+        """Verify a freshly installed ExifTool and adopt it."""
+        if not self._runs(target):
+            return {"ok": False,
+                    "message": "The downloaded ExifTool does not run.",
+                    "version": None}
+        self.executable = str(target)
+        return {"ok": True,
+                "message": f"Updated to ExifTool {self.get_version()}.",
+                "version": self.get_version()}
+
+    def _update_from_zip(self, latest: str) -> dict:
+        """Windows: install the portable 64-bit zip into DATA_DIR/tools/."""
+        url = EXIFTOOL_ZIP_URL.format(version=latest)
+        data, download_error = self._download(url)
+        if data is None:
             return {"ok": False, "message": f"Download failed: {download_error}",
                     "version": None}
 
@@ -230,16 +273,71 @@ class ExifToolEngine(MetadataEngine):
             return {"ok": False, "message": f"Could not save: {write_error}",
                     "version": None}
 
-        target = target_dir / "exiftool.exe"
-        if not self._runs(target):
-            return {"ok": False,
-                    "message": "The downloaded ExifTool does not run.",
+        return self._install_and_switch(target_dir / "exiftool.exe")
+
+    def _update_from_tarball(self, latest: str) -> dict:
+        """macOS/Unix: unpack the Perl tarball into DATA_DIR/tools/."""
+        url = EXIFTOOL_TAR_URL.format(version=latest)
+        data, download_error = self._download(url)
+        if data is None:
+            return {"ok": False, "message": f"Download failed: {download_error}",
                     "version": None}
 
-        self.executable = str(target)
-        return {"ok": True,
-                "message": f"Updated to ExifTool {self.get_version()}.",
-                "version": self.get_version()}
+        if len(data) < 100_000:
+            return {"ok": False,
+                    "message": "Downloaded archive looks invalid (too small).",
+                    "version": None}
+
+        try:
+            with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+                members = archive.getmembers()
+
+                # The program is "<folder>/exiftool" at the archive root;
+                # every sibling in that folder is part of the library.
+                scripts = [m for m in members
+                           if m.isfile()
+                           and Path(m.name).name == "exiftool"
+                           and Path(m.name).parent.name]
+                if not scripts:
+                    return {"ok": False,
+                            "message": "No 'exiftool' script found in the archive.",
+                            "version": None}
+                script = scripts[0]
+                root = Path(script.name).parent
+                prefix = str(root) + "/"
+
+                files_bytes = {}
+                for member in members:
+                    if not member.isfile() or not member.name.startswith(prefix):
+                        continue
+                    rel = member.name[len(prefix):]
+                    files_bytes[rel] = archive.extractfile(member).read()
+        except (tarfile.TarError, OSError) as archive_error:
+            return {"ok": False, "message": f"Archive error: {archive_error}",
+                    "version": None}
+
+        if "exiftool" not in files_bytes:
+            return {"ok": False,
+                    "message": "Archive is missing the 'exiftool' script.",
+                    "version": None}
+
+        # Replace any previous install so stale modules never mix with new ones.
+        target_dir = DATA_DIR / "tools"
+        try:
+            if target_dir.exists():
+                shutil.rmtree(target_dir, ignore_errors=True)
+            target_dir.mkdir(parents=True, exist_ok=True)
+            for rel, content in files_bytes.items():
+                dest = target_dir / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(content)
+            target = target_dir / "exiftool"
+            os.chmod(target, target.stat().st_mode | 0o755)
+        except OSError as write_error:
+            return {"ok": False, "message": f"Could not save: {write_error}",
+                    "version": None}
+
+        return self._install_and_switch(target)
 
     def execute_command(self, args: list[str], timeout: int = 30) -> ExecResult:
         """Run ExifTool with the given arguments and capture every stream.

@@ -8,11 +8,13 @@ every module holding a reference sees the change; widgets pick up the new
 colors when the UI is rebuilt (MainWindow._rebuild_ui).
 
 Packaging: APP_DIR is the directory holding bundled resources (assets,
-tools) and DATA_DIR is where user data (settings, logs) lives. Both point
-at the project root in development and at the executable location when
-frozen by PyInstaller.
+tools) and DATA_DIR is where user data (settings, logs) lives. On Windows
+both point at the project root in development and at the executable
+location when frozen by PyInstaller; on macOS DATA_DIR is the user's
+Application Support folder (see _data_dir).
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -31,9 +33,23 @@ def _resource_dir() -> Path:
 
 
 def _data_dir() -> Path:
-    """Directory for user-writable data: settings.json and logs/."""
+    """Directory for user-writable data: settings.json and logs/.
+
+    Windows keeps the historical behavior: the project root in development
+    and the executable's directory when frozen. macOS moves to the user's
+    Application Support folder so a frozen .app never writes inside its own
+    (potentially read-only or shared) bundle. Other Unix-like platforms use
+    an XDG-style config directory when frozen.
+    """
+    if sys.platform == "win32":
+        if getattr(sys, "frozen", False):
+            return Path(sys.executable).resolve().parent
+        return _project_root()
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / APP_NAME
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+        return Path(base) / "md_studio"
     return _project_root()
 
 
