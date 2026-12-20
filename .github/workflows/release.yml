@@ -1,0 +1,44 @@
+name: Release
+
+# Publishing a release is done by pushing a version tag, e.g.:
+#   git tag v1.0.0
+#   git push origin v1.0.0
+# This workflow then builds the Windows executable, packages it as a zip,
+# and publishes the GitHub Release with the zip attached. No manual steps.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Build executable
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts/build_exe.ps1
+
+      - name: Package release zip
+        shell: pwsh
+        run: |
+          $zip = "dist/MD-Studio-${{ github.ref_name }}-windows.zip"
+          Compress-Archive -Path "dist/MD Studio" -DestinationPath $zip
+          Write-Host "Packaged $zip"
+
+      - name: Create GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "${{ github.ref_name }}" "dist/MD-Studio-${{ github.ref_name }}-windows.zip" --title "MD Studio ${{ github.ref_name }}" --generate-notes

@@ -93,7 +93,28 @@ powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
 
 Produces `dist\MD Studio\MD Studio.exe` (one-folder build). Bundled resources
 (`assets/`, `tools/`) ship alongside the executable; user data
-(`settings.json`, `logs/`) is written next to the `.exe`.
+(`settings.json`, `logs/`) is written next to the `.exe`. The script uses the
+project venv when present and falls back to `python` on PATH otherwise.
+
+## Cutting a release
+
+1. Commit everything you want in the release.
+2. Tag it and push the tag:
+   ```
+   git tag v1.0.0
+   git push origin main
+   git push origin v1.0.0
+   ```
+3. The **Release** workflow (`.github/workflows/release.yml`) builds the
+   Windows executable on GitHub's runners, zips it, and publishes the GitHub
+   Release with the zip attached — no manual steps.
+
+Users download the zip from the Releases page, extract it, and run
+`MD Studio.exe` inside the extracted folder (keep the folder intact: the
+executable needs the `assets/` and `tools/` directories beside it).
+
+Manual alternative: **Releases → Create a new release**, choose the tag, and
+upload a zip of the built `dist\MD Studio` folder yourself.
 
 ## Metadata engines
 

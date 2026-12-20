@@ -23,6 +23,18 @@
 | 8 — Polish | M8 | `config.py`, `utils/settings.py`, `utils/icons.py`, `ui/settings_panel.py`, `ui/main_window.py`, `ui/file_browser.py`, `core/exiftool.py`, `utils/logger.py`, `scripts/build_exe.ps1` | **Implemented** |
 | A — Engine seam & rename | Dual-engine plan A | `core/engines/*`, `core/metadata.py`, `core/processor.py`, `core/verifier.py`, `utils/settings.py`, `ui/*`, `config.py`, `scripts/build_exe.ps1` | **Implemented** |
 
+Release automation notes (implemented):
+- `.github/workflows/release.yml`: on `v*` tag push, builds the exe on a
+  GitHub windows-latest runner, zips `dist/MD Studio`, and publishes the
+  GitHub Release via `gh release create --generate-notes`. Pushing a tag is
+  all the user does; the release is fully automated.
+- `scripts/build_exe.ps1`: uses the project venv when present, otherwise
+  plain `python` on PATH (so CI without a venv works).
+- `README.md`: "Cutting a release" section documenting the tag-push flow
+  and the user-side download/extract instructions.
+- Verified: local build with the modified script produces a working
+  `dist\MD Studio\MD Studio.exe` (smoke-tested, launches).
+
 Publication polish notes (implemented):
 - `README.md`: project story, features, batch workflow, format/writability
   table, run + build instructions, engine design, settings reference,
