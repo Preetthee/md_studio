@@ -84,9 +84,9 @@ jobs:
           # the previous version tag (or all history for the first release).
           $prev = git describe --tags --abbrev=0 "$tag^" 2>$null
           if ([string]::IsNullOrWhiteSpace("$prev")) {
-            $changelog = git log --no-merges --pretty=format:"- %s (%h)" $tag
+            $changelog = (git log --no-merges --pretty=format:"- %s (%h)" $tag) -join "`n"
           } else {
-            $changelog = git log --no-merges --pretty=format:"- %s (%h)" "$prev..$tag"
+            $changelog = (git log --no-merges --pretty=format:"- %s (%h)" "$prev..$tag") -join "`n"
           }
           $notes = "## What's changed`n`n$changelog"
           gh release create $tag $portable $setup --title "MD Studio $tag" --notes $notes
