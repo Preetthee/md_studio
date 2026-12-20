@@ -21,6 +21,7 @@ from config import (
     apply_theme,
 )
 from core.engines import create_engine
+from ui.dashboard_panel import DashboardPanel
 from ui.editor_panel import EditorPanel
 from ui.file_browser import FileBrowser
 from ui.history_panel import HistoryPanel
@@ -55,6 +56,10 @@ class MainWindow(ctk.CTk):
 
         # Thread-safe channel for worker -> UI updates.
         self.update_queue = queue.Queue()
+
+        # Latest engine update-check result for the Dashboard engine card
+        # (None until a check has run; the dashboard does no network itself).
+        self._last_update_info = None
 
         self.selected_file = None
 
@@ -218,6 +223,7 @@ class MainWindow(ctk.CTk):
         self.pages_area.pack(side="left", fill="both", expand=True, padx=18, pady=14)
 
         self.pages: dict[str, ctk.CTkFrame] = {}
+        self.dashboard_panel = None
         self.file_browser = None
         self.metadata_panel = None
         self.editor_panel = None
@@ -251,7 +257,23 @@ class MainWindow(ctk.CTk):
             body = ctk.CTkFrame(page, fg_color="transparent")
             body.pack(fill="both", expand=True)
 
-            if key == "explorer":
+            if key == "dashboard":
+                self.dashboard_panel = DashboardPanel(
+                    body,
+                    self.engine,
+                    on_navigate=self.show_page,
+                    files_provider=(
+                        lambda: self.file_browser.files
+                        if self.file_browser else []
+                    ),
+                    folder_provider=(
+                        lambda: self.file_browser.current_folder
+                        if self.file_browser else None
+                    ),
+                    update_info_provider=lambda: self._last_update_info,
+                )
+                self.dashboard_panel.pack(fill="both", expand=True)
+            elif key == "explorer":
                 self.file_browser = FileBrowser(
                     body,
                     on_file_selected=self._on_file_selected,
@@ -328,7 +350,9 @@ class MainWindow(ctk.CTk):
 
         clear_icon_cache()
         self.update_queue = queue.Queue()
+        self._last_update_info = None
         self.selected_file = None
+        self.dashboard_panel = None
         self.file_browser = None
         self.metadata_panel = None
         self.editor_panel = None
@@ -375,6 +399,8 @@ class MainWindow(ctk.CTk):
         self.pages[key].pack(fill="both", expand=True)
         self.sidebar._select(key)
         self._place_metadata_panel(key)
+        if key == "dashboard" and self.dashboard_panel is not None:
+            self.dashboard_panel.refresh()
 
     def _place_metadata_panel(self, key):
         """Pack the shared metadata panel under the Explorer file list."""
@@ -391,6 +417,8 @@ class MainWindow(ctk.CTk):
     def _on_files_changed(self, count):
         self.count_label.configure(text=f"{count} files detected")
         self.show_status("Ready")
+        if self.dashboard_panel is not None:
+            self.dashboard_panel.refresh()
 
     def _on_view_change(self, mode):
         """The Explorer view mode changed: persist it for the next launch."""
@@ -420,6 +448,9 @@ class MainWindow(ctk.CTk):
         # Keep an open History page in sync.
         if self.history_panel is not None:
             self.history_panel.refresh()
+        # Keep an open Dashboard in sync.
+        if self.dashboard_panel is not None:
+            self.dashboard_panel.refresh()
         logger.info("Job %s recorded", record.get("id"))
 
     # --- Engine status and updates ---------------------------------------------
@@ -473,6 +504,10 @@ class MainWindow(ctk.CTk):
             return
 
         self.update_button.configure(state="normal", text="\u2191")
+
+        # Remember the check outcome for the Dashboard engine card.
+        if result.get("kind") != "update_result":
+            self._last_update_info = result
 
         # In-app update outcome (put by _apply_update_worker).
         if result.get("kind") == "update_result":
