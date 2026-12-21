@@ -117,9 +117,9 @@ python3 -m venv .venv
 
 Dependencies are intentionally minimal: **CustomTkinter** (UI) and **Pillow**
 (icon tinting only). The metadata engines add no further packages. On macOS,
-the built-in Python engine fixes MP4/MOV/M4V videos with no extra installs;
-for images, install ExifTool (`brew install exiftool`) or use the in-app
-updater on the Settings page.
+the built-in Python engine fixes MP4/MOV/M4V videos and JPEG photos with no
+extra installs; for other image formats, install ExifTool (`brew install
+exiftool`) or use the in-app updater on the Settings page.
 
 ## Building the executables
 
@@ -152,9 +152,9 @@ bash scripts/build_mac.sh
 
 Produces `dist/MD Studio/MD Studio.app` (one-folder build). User data lives
 in `~/Library/Application Support/MD Studio`, so the bundle itself is never
-written to. ExifTool is not bundled: the built-in engine covers MP4/MOV with
-zero installs, and a system or Homebrew `exiftool` is picked up from PATH
-when present.
+written to. ExifTool is not bundled: the built-in engine covers MP4/MOV and
+JPEG with zero installs, and a system or Homebrew `exiftool` is picked up from
+PATH when present.
 
 ### Running the downloaded .app (Gatekeeper)
 
@@ -196,9 +196,10 @@ MD Studio is dual-engine by design:
   every supported format today.
 - **Python (built-in) engine** — zero new dependencies and no executable
   needed at all. Reads and writes MP4 / MOV / M4V natively via a hand-rolled
-  ISO-BMFF box walker: timestamps are patched in place, so a 12 GB clip is
-  fixed in milliseconds and the media payload is never rewritten. HEIC and
-  MKV/WebM support are planned next.
+  ISO-BMFF box walker, and JPEG via a hand-rolled marker/TIFF parser:
+  timestamps are patched in place, so a 12 GB clip is fixed in milliseconds
+  and the media payload is never rewritten. HEIC and MKV/WebM support are
+  planned next.
 
 The engine is selectable in **Settings**; the UI and core processing depend
 only on the `core/engines` interface, never on a concrete engine.

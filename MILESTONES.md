@@ -28,6 +28,8 @@
 | C4 — Color scheme redesign | Owner feedback 6 | `config.py`, `ui/*` | **Implemented** |
 | C5 — Dashboard | Owner feedback 7 | `ui/dashboard_panel.py`, `ui/main_window.py` | **Implemented** |
 | B — Pure-Python engine (MP4/MOV) | Dual-engine plan B | `core/engines/python_engine.py`, `core/engines/__init__.py`, `README.md` | **Implemented** |
+| D1 — JPEG in the built-in engine | Dual-engine expansion | `core/engines/jpeg_exif.py`, `core/engines/python_engine.py`, `README.md` | **Implemented** |
+| Windows console-flash fix | Owner report | `core/engines/exiftool_engine.py` | **Implemented** |
 
 ## Phase B — Pure-Python MP4/MOV engine (implemented 2026-12-21)
 
@@ -114,6 +116,67 @@ CI (owner decision: CI builds it, real-Mac verification is a one-time check).
 - **Pending real-Mac checks:** first tag push exercises both CI jobs; then
   launch the `.app`, Gatekeeper right-click→Open once, engine switch, and
   the Google Photos display check on macOS.
+
+## Phase D1 — JPEG support in the built-in engine (implemented 2026-12-21)
+
+New file `core/engines/jpeg_exif.py` — pure-Python JPEG marker/TIFF reader
+and writer, wired into `PythonEngine` (no new dependencies, no executables).
+
+- **Tag mapping pinned from the ExifTool Perl source** (EXIF.pm) and
+  confirmed empirically against ExifTool 13.64: IFD0 `0x0132` →
+  ModifyDate, ExifIFD `0x9003` → DateTimeOriginal, ExifIFD `0x9004` →
+  CreateDate; all writable ASCII (`YYYY:MM:DD HH:MM:SS`). ExifTool writes
+  land in the EXIF group only (no XMP), so the engine writes EXIF only too.
+- **Writing policy mirrors the MP4 philosophy.** When every target tag
+  already exists with a ≥20-byte slot, the strings are patched in place:
+  file size unchanged, only the date bytes differ. When a tag is missing or
+  its slot is too short, the whole Exif segment is rebuilt once (entries
+  copied, new entries inserted in sorted position, every offset recomputed,
+  sub-IFD pointers and the thumbnail payload relocated). With no Exif
+  segment at all, a minimal one is created. The compressed image payload is
+  never touched.
+- **Engine wiring:** `python_engine.py` keeps the `_MP4_EXTENSIONS` /
+  `_JPEG_EXTENSIONS` split, dispatches reads to `jpeg_exif.read_jpeg_dates`,
+  validates write destinations against `jpeg_exif.DATE_TAGS`, and the
+  "Unsupported format" error lists JPEG alongside the video family. The
+  existing `-P` mtime restore covers JPEG writes unchanged.
+- **Bug found by the suite and fixed:** the rebuilt-IFD writer packed
+  entries as `"HII"` (2-byte tag + 4-byte *type* + 4-byte count), making
+  every entry 14 bytes while all offset arithmetic assumed the spec's
+  12 bytes — pointers landed in the wrong places and both engines rejected
+  the result ("Bad offset for IFD0 ModifyDate"). Fixed to `"HHI"`
+  (tag 2, type 2, count 4) plus a separate 4-byte value field.
+- **Known limitation (documented in the module):** deeper pointer chains
+  inside vendor MakerNotes are copied byte-for-byte and keep their original
+  relative offsets; only IFD0-level sub-IFD pointers and the thumbnail are
+  relocated.
+- **Verified:** 36-check D1 smoke suite — reads match ExifTool; in-place
+  writes keep size and touch only date-slot bytes; rebuild-from-no-Exif and
+  rebuild-from-Exif-without-dates both write all three tags and read back
+  through *both* engines; unrelated Exif (Orientation) survives rebuilds;
+  image payload still decodes (Pillow verify); literal assignments,
+  ExifTool-written files readable by the engine, BatchProcessor
+  completed+verified with `.bak` backup and rerun-skips, honest error paths
+  — plus B/C/C3/C5 regression suites green, zero callback errors.
+
+## Windows console-flash fix (implemented 2026-12-21)
+
+Owner report: the installed app "kept opening and closing a cmd/terminal"
+repeatedly while working, stealing focus from other tasks.
+
+- **Root cause:** the app is built `--windowed` (no console), but
+  `exiftool.exe` is a console-subsystem program — Windows allocates a fresh
+  console window for every such child unless told otherwise. Every engine
+  call flashed a terminal: startup probes (`_runs` per candidate), the
+  header version badge (`get_version`), and one per file during scans and
+  batches (`execute_command`).
+- **Fix:** `_NO_WINDOW = subprocess.CREATE_NO_WINDOW if IS_WINDOWS else 0`
+  applied to all three `subprocess.run` calls in `exiftool_engine.py`
+  (Windows-only constant; harmless 0 elsewhere). No other spawners exist in
+  the codebase (audited: no `os.system`/`Popen`/`startfile` anywhere).
+- **Verified:** flag present (0x08000000), engine discovery/version/read
+  unchanged (ExifTool 13.64), all smoke suites green. Visual confirmation
+  happens on the next installed build.
 
 ## Phase C — UX and performance overhaul (owner feedback 2026-12-20)
 

@@ -1,9 +1,12 @@
-"""Pure-Python metadata engine (Phase B): MP4 / MOV / M4V, zero dependencies.
+"""Pure-Python metadata engine (Phase B + D1): MP4/MOV/M4V and JPEG.
 
-Hand-rolled ISO-BMFF (QuickTime/MP4) box walker. Timestamps live in
-fixed-size header fields, so writes patch bytes in place and never touch
-the media payload — a 12 GB clip takes milliseconds, not minutes, and no
-external executable is involved at any point.
+Hand-rolled ISO-BMFF (QuickTime/MP4) box walker for video and a hand-rolled
+JPEG marker/TIFF parser for images (core.engines.jpeg_exif). Timestamps
+live in fixed-size header fields (video) or fixed-size ASCII slots (JPEG),
+so writes patch bytes in place and never touch the media payload — a 12 GB
+clip takes milliseconds, not minutes, and no external executable is
+involved at any point. When a JPEG lacks a target tag entirely, the Exif
+segment is rebuilt instead (see jpeg_exif for the policy).
 
 Tag mapping pinned empirically against ExifTool 13.64/13.69 on a real
 12.7 GB MP4 (2026-12-21):
@@ -36,6 +39,7 @@ import struct
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from core.engines import jpeg_exif
 from core.engines.base import ExecResult, MetadataEngine
 
 # QuickTime epoch: seconds it sits ahead of the Unix epoch.
@@ -46,7 +50,9 @@ _DATE_FORMAT = "%Y:%m:%d %H:%M:%S"
 
 # Container extensions this engine handles natively. Everything else gets
 # honest {} reads and a clear execute_command error.
-SUPPORTED_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v"})
+_MP4_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v"})
+_JPEG_EXTENSIONS = frozenset({".jpg", ".jpeg"})
+SUPPORTED_EXTENSIONS = _MP4_EXTENSIONS | _JPEG_EXTENSIONS
 
 # Boxes whose fixed-size headers hold timestamps this engine manages.
 _DATE_BOXES = frozenset({"mvhd", "tkhd", "mdhd"})
@@ -233,16 +239,20 @@ class PythonEngine(MetadataEngine):
     # --- reading -------------------------------------------------------------
 
     def read_metadata_json(self, path) -> dict:
-        """Read MP4/MOV timestamps as a flat {tag: value} dict; {} on failure.
+        """Read timestamps as a flat {tag: value} dict; {} on failure.
 
-        Values are formatted exactly like ExifTool displays them for this
-        family: wall clock with no offset suffix (e.g. "2026:12:11
-        20:45:38"). A zero or all-ones header value means "not set" and
-        is omitted. `DateTimeOriginal` is reported as an alias of
-        `CreateDate` because the container has no native field for it.
+        Values are formatted exactly like ExifTool displays them: wall
+        clock with no offset suffix (e.g. "2026:12:11 20:45:38"). For MP4
+        files a zero or all-ones header value means "not set" and is
+        omitted; ``DateTimeOriginal`` is reported as an alias of
+        ``CreateDate`` because the container has no native field for it.
+        JPEG files yield the Exif date tags that are actually present.
         """
         path = Path(path)
-        if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+        extension = path.suffix.lower()
+        if extension in _JPEG_EXTENSIONS:
+            return jpeg_exif.read_jpeg_dates(path)
+        if extension not in _MP4_EXTENSIONS:
             return {}
         try:
             size = path.stat().st_size
@@ -309,21 +319,25 @@ class PythonEngine(MetadataEngine):
                        preserve: bool) -> list:
         """Resolve every op against one file and patch it; returns errors."""
         path = Path(file_arg)
-        if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+        extension = path.suffix.lower()
+        if extension not in SUPPORTED_EXTENSIONS:
             return [
                 f"Error: Unsupported format '{path.suffix}' - the built-in "
-                f"engine handles MP4, MOV and M4V only "
+                f"engine handles MP4, MOV, M4V and JPEG "
                 f"({file_arg})"
             ]
         if not path.exists():
             return [f"Error: No such file - {file_arg}"]
+
+        jpeg = extension in _JPEG_EXTENSIONS
+        known_tags = jpeg_exif.DATE_TAGS if jpeg else _TAG_MAP
 
         try:
             stat_before = path.stat()
             embedded = None  # lazily read once per file
             targets = []
             for dest, src, literal in ops:
-                if dest not in _TAG_MAP:
+                if dest not in known_tags:
                     return [f"Error: Unknown tag '{dest}' ({file_arg})"]
                 if literal is not None:
                     parsed = _parse_date(literal)
@@ -355,7 +369,8 @@ class PythonEngine(MetadataEngine):
                     value = parsed
                 targets.append((dest, value))
 
-            file_errors = self._patch(path, targets)
+            file_errors = (jpeg_exif.write_jpeg_dates(path, targets)
+                           if jpeg else self._patch(path, targets))
 
             # -P semantics: an in-place write bumps the file mtime, so
             # restore it to keep repeat runs stable (the processor always
