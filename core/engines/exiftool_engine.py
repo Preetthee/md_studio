@@ -30,6 +30,13 @@ IS_WINDOWS = sys.platform == "win32"
 # script) everywhere else.
 EXE_SUFFIX = ".exe" if IS_WINDOWS else ""
 
+# The app itself is windowed (PyInstaller --windowed: no console), but
+# Windows allocates a fresh console window for every console-subsystem
+# child unless told otherwise — each ExifTool call would flash a terminal
+# that steals focus from whatever the user is doing. CREATE_NO_WINDOW
+# suppresses it; the constant only exists on Windows.
+_NO_WINDOW = subprocess.CREATE_NO_WINDOW if IS_WINDOWS else 0
+
 LATEST_VERSION_URL = "https://exiftool.org/"
 # SourceForge distributes the Windows build as a zip (the site links to
 # exiftool-<version>_64.zip). The 64-bit build matches MD Studio's x64
@@ -88,6 +95,7 @@ class ExifToolEngine(MetadataEngine):
                 capture_output=True,
                 text=True,
                 timeout=5,
+                creationflags=_NO_WINDOW,
             )
             return result.returncode == 0
         except (OSError, subprocess.TimeoutExpired):
@@ -105,7 +113,8 @@ class ExifToolEngine(MetadataEngine):
                 [self.executable, "-ver"],
                 capture_output=True,
                 text = True,
-                timeout=5
+                timeout=5,
+                creationflags=_NO_WINDOW,
             )
 
             if result.returncode == 0:
@@ -354,6 +363,7 @@ class ExifToolEngine(MetadataEngine):
                 capture_output=True,
                 text=True,
                 timeout=timeout,
+                creationflags=_NO_WINDOW,
             )
             return ExecResult(
                 returncode=result.returncode,
