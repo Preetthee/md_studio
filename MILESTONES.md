@@ -29,6 +29,7 @@
 | C5 — Dashboard | Owner feedback 7 | `ui/dashboard_panel.py`, `ui/main_window.py` | **Implemented** |
 | B — Pure-Python engine (MP4/MOV) | Dual-engine plan B | `core/engines/python_engine.py`, `core/engines/__init__.py`, `README.md` | **Implemented** |
 | D1 — JPEG in the built-in engine | Dual-engine expansion | `core/engines/jpeg_exif.py`, `core/engines/python_engine.py`, `README.md` | **Implemented** |
+| D2 — HEIC in the built-in engine | Dual-engine expansion | `core/engines/heic_exif.py`, `core/engines/tiff_core.py`, `core/engines/python_engine.py`, `core/capabilities.py`, `README.md` | **Implemented** |
 | Windows console-flash fix | Owner report | `core/engines/exiftool_engine.py` | **Implemented** |
 
 ## Phase B — Pure-Python MP4/MOV engine (implemented 2026-12-21)
@@ -177,6 +178,60 @@ repeatedly while working, stealing focus from other tasks.
 - **Verified:** flag present (0x08000000), engine discovery/version/read
   unchanged (ExifTool 13.64), all smoke suites green. Visual confirmation
   happens on the next installed build.
+
+## Phase D2 — HEIC support in the built-in engine (implemented 2026-12-22)
+
+New files `core/engines/heic_exif.py` (ISO-BMFF/HEIF container reader and
+writer) and `core/engines/tiff_core.py` (the TIFF machinery shared with the
+D1 JPEG engine — `jpeg_exif.py` re-exports the shared names so the D1 suite
+keeps passing). Wired into `PythonEngine`; zero new dependencies, no
+executables, and the engine never shells out to ExifTool.
+
+- **Tag mapping pinned from the ExifTool Perl source** (QuickTime.pm —
+  ExifTool has no HEIF.pm; it processes HEIC items inside QuickTime.pm):
+  the Exif item is the one whose infe type is `"Exif"`; its payload is a
+  standard Exif TIFF, so the same tags apply as JPEG (IFD0 `0x0132` →
+  ModifyDate, ExifIFD `0x9003` → DateTimeOriginal, `0x9004` → CreateDate).
+  Payload prefix handling mirrors QuickTime.pm's extraction branches in
+  order: raw TIFF magic, `"Exif\0\0"` header, or a 4-byte big-endian length
+  prefix n (skip 4+n — the Android camera variant). Re-implemented from the
+  Perl source, not copied (Artistic/GPL).
+- **Write strategy.** When every target already exists with a NUL-terminated
+  ≥20-byte slot, values are patched in place with r+b (file size unchanged).
+  Otherwise the Exif item's payload is rebuilt once: shrink/equal rewrites
+  happen in place (the extent length field shrinks, leftover bytes become
+  harmless dead space); grow inserts the overflow at the extent end, grows
+  every box whose content region holds the insertion (both boundaries
+  inclusive — an insertion at a box's very end must be absorbed, otherwise
+  the overflow becomes dead space between boxes and desynchronises box
+  walkers; the android-style layout has the extent end exactly at the mdat
+  end), and bumps every stored extent offset that moved. With no Exif item
+  at all, a minimal one is created: infe v2 + iloc entry (matching version
+  and field widths) + the canonical payload (4-byte length 6 + `Exif\0\0` +
+  minimal TIFF) appended at EOF, with iinf/iloc/meta sizes, entry counts and
+  existing offsets adjusted.
+- **Honesty rules:** `data_ref != 0` → reads `{}` / write error "not stored
+  in this file"; construction method > 1 → unsupported; missing meta/iinf/
+  iloc → "Cannot parse the HEIF container"; multiple non-patchable extents →
+  error; unparseable payload → "Cannot parse the Exif item".
+- **Capabilities:** `.heic`/`.heif` mark MediaCreateDate unwritable (no home
+  in HEIF), so batches drop it with an honest skip note like PNG/JPEG.
+- **Bugs found by the suite and fixed during D2:** `_bump_box_size` wrote
+  the new size at `pos+4`, but the size field is the first 4 bytes of every
+  box (the 64-bit form keeps the marker there and carries the real size at
+  pos+8) — every grow/create box bump landed on the type field; grow-path
+  containment was strict, leaving the android-style boundary case broken;
+  the create path bumped iinf/iloc/meta at pre-insertion positions instead
+  of through `shifted()`.
+- **Verified:** 68-check D2 smoke suite — engine reads match ExifTool on a
+  real Android HEIC; in-place writes keep size and `-P` mtime; rewrite path
+  on two real fixtures; grow verified on all three containment layouts
+  (mdat boundary / inner / idat with second-item offset bump) with top-level
+  box-walk tiling and exactly +3 bytes; create verified on iloc v1 (mdat)
+  and v2 (idat, infe v3) layouts; rerun idempotence everywhere; BatchProcessor
+  completed+verified with byte-identical `.bak` and rerun-skips; honest error
+  paths — plus B (46), C (20), C3 (31), C5 (14) and D1 (36) regressions
+  green, zero callback errors.
 
 ## Phase C — UX and performance overhaul (owner feedback 2026-12-20)
 

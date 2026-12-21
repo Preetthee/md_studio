@@ -173,7 +173,7 @@ EXPLORER_VIEW_DEFAULT = "list"
 
 # --- Media support ---------------------------------------------------------
 IMAGE_EXTENSIONS = {
-    ".jpg", ".jpeg", ".png", ".heic", ".bmp",
+    ".jpg", ".jpeg", ".png", ".heic", ".heif", ".bmp",
     ".tif", ".tiff", ".webp", ".gif",
 }
 VIDEO_EXTENSIONS = {

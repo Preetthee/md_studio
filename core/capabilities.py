@@ -4,7 +4,8 @@ Some canonical timestamp fields have no home in certain containers, so no
 engine can store them there. Verified empirically against ExifTool 13.64
 on real files: PNG and JPEG accept DateTimeOriginal, CreateDate, and
 ModifyDate but silently drop MediaCreateDate (a QuickTime-family tag) —
-exiftool exits 0 without writing it. MP4/MOV accept all four fields.
+exiftool exits 0 without writing it. HEIC behaves the same way (ExifTool
+drops MediaCreateDate on HEIF containers). MP4/MOV accept all four fields.
 
 Unknown formats are treated as fully writable, so behaviour never
 regresses for formats we have not measured. This table describes formats,
@@ -20,6 +21,8 @@ UNWRITABLE_TAGS = {
     ".png": {"MediaCreateDate"},
     ".jpg": {"MediaCreateDate"},
     ".jpeg": {"MediaCreateDate"},
+    ".heic": {"MediaCreateDate"},
+    ".heif": {"MediaCreateDate"},
 }
 
 

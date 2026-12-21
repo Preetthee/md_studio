@@ -1,12 +1,14 @@
-"""Pure-Python metadata engine (Phase B + D1): MP4/MOV/M4V and JPEG.
+"""Pure-Python metadata engine (Phase B + D1 + D2): MP4/MOV/M4V, JPEG, HEIC.
 
-Hand-rolled ISO-BMFF (QuickTime/MP4) box walker for video and a hand-rolled
-JPEG marker/TIFF parser for images (core.engines.jpeg_exif). Timestamps
-live in fixed-size header fields (video) or fixed-size ASCII slots (JPEG),
-so writes patch bytes in place and never touch the media payload — a 12 GB
-clip takes milliseconds, not minutes, and no external executable is
-involved at any point. When a JPEG lacks a target tag entirely, the Exif
-segment is rebuilt instead (see jpeg_exif for the policy).
+Hand-rolled ISO-BMFF (QuickTime/MP4) box walker for video, a hand-rolled
+JPEG marker/TIFF parser for JPEG images, and a hand-rolled HEIF container
+parser for HEIC (core.engines.heic_exif on top of the shared TIFF machinery
+in core.engines.tiff_core). Timestamps live in fixed-size header fields
+(video) or fixed-size ASCII slots (images), so writes patch bytes in place
+and never touch the media payload — a 12 GB clip takes milliseconds, not
+minutes, and no external executable is involved at any point. When an
+image lacks a target tag entirely, its Exif block is rebuilt instead (see
+jpeg_exif and heic_exif for the policy).
 
 Tag mapping pinned empirically against ExifTool 13.64/13.69 on a real
 12.7 GB MP4 (2026-12-21):
@@ -39,7 +41,7 @@ import struct
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from core.engines import jpeg_exif
+from core.engines import heic_exif, jpeg_exif
 from core.engines.base import ExecResult, MetadataEngine
 
 # QuickTime epoch: seconds it sits ahead of the Unix epoch.
@@ -52,7 +54,8 @@ _DATE_FORMAT = "%Y:%m:%d %H:%M:%S"
 # honest {} reads and a clear execute_command error.
 _MP4_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v"})
 _JPEG_EXTENSIONS = frozenset({".jpg", ".jpeg"})
-SUPPORTED_EXTENSIONS = _MP4_EXTENSIONS | _JPEG_EXTENSIONS
+_HEIC_EXTENSIONS = frozenset({".heic", ".heif"})
+SUPPORTED_EXTENSIONS = _MP4_EXTENSIONS | _JPEG_EXTENSIONS | _HEIC_EXTENSIONS
 
 # Boxes whose fixed-size headers hold timestamps this engine manages.
 _DATE_BOXES = frozenset({"mvhd", "tkhd", "mdhd"})
@@ -206,11 +209,12 @@ def _find_date_boxes(f, size: int) -> list:
 
 
 class PythonEngine(MetadataEngine):
-    """Built-in MP4/MOV metadata engine: pure Python, no executables.
+    """Built-in MP4/MOV/JPEG/HEIC metadata engine: pure Python.
 
-    Reads the QuickTime-family timestamp boxes directly and writes them by
-    patching fixed-size header fields in place. Nothing outside the Python
-    standard library is used, and the ExifTool executable is never needed.
+    Reads the timestamp fields directly — QuickTime-family boxes for
+    video, Exif TIFF blocks for images — and writes them by patching
+    fixed-size fields in place. Nothing outside the Python standard
+    library is used, and the ExifTool executable is never needed.
     """
 
     name = "python"
@@ -246,12 +250,14 @@ class PythonEngine(MetadataEngine):
         files a zero or all-ones header value means "not set" and is
         omitted; ``DateTimeOriginal`` is reported as an alias of
         ``CreateDate`` because the container has no native field for it.
-        JPEG files yield the Exif date tags that are actually present.
+        JPEG and HEIC files yield the Exif date tags actually present.
         """
         path = Path(path)
         extension = path.suffix.lower()
         if extension in _JPEG_EXTENSIONS:
             return jpeg_exif.read_jpeg_dates(path)
+        if extension in _HEIC_EXTENSIONS:
+            return heic_exif.read_heic_dates(path)
         if extension not in _MP4_EXTENSIONS:
             return {}
         try:
@@ -323,14 +329,20 @@ class PythonEngine(MetadataEngine):
         if extension not in SUPPORTED_EXTENSIONS:
             return [
                 f"Error: Unsupported format '{path.suffix}' - the built-in "
-                f"engine handles MP4, MOV, M4V and JPEG "
+                f"engine handles MP4, MOV, M4V, JPEG and HEIC "
                 f"({file_arg})"
             ]
         if not path.exists():
             return [f"Error: No such file - {file_arg}"]
 
         jpeg = extension in _JPEG_EXTENSIONS
-        known_tags = jpeg_exif.DATE_TAGS if jpeg else _TAG_MAP
+        heic = extension in _HEIC_EXTENSIONS
+        if jpeg:
+            known_tags = jpeg_exif.DATE_TAGS
+        elif heic:
+            known_tags = heic_exif.DATE_TAGS
+        else:
+            known_tags = _TAG_MAP
 
         try:
             stat_before = path.stat()
@@ -369,8 +381,12 @@ class PythonEngine(MetadataEngine):
                     value = parsed
                 targets.append((dest, value))
 
-            file_errors = (jpeg_exif.write_jpeg_dates(path, targets)
-                           if jpeg else self._patch(path, targets))
+            if jpeg:
+                file_errors = jpeg_exif.write_jpeg_dates(path, targets)
+            elif heic:
+                file_errors = heic_exif.write_heic_dates(path, targets)
+            else:
+                file_errors = self._patch(path, targets)
 
             # -P semantics: an in-place write bumps the file mtime, so
             # restore it to keep repeat runs stable (the processor always
