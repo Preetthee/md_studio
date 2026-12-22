@@ -7,6 +7,7 @@ registering them here (see the dual-engine plan: ExifTool stays the default
 until the pure-Python engine is proven).
 """
 
+from config import IS_ANDROID
 from core.engines.base import ExecResult, MetadataEngine
 from core.engines.exiftool_engine import ExifToolEngine
 from core.engines.python_engine import PythonEngine
@@ -20,13 +21,21 @@ ENGINE_LABELS = {
     "python": "Python (built-in)",
 }
 
+# Engine used when no explicit choice is made (Phase F): ExifTool on desktops,
+# the built-in engine on Android, where no ExifTool/Perl binary ships in the
+# APK. Stored settings still win when present and valid.
+DEFAULT_ENGINE = "python" if IS_ANDROID else "exiftool"
 
-def create_engine(name: str = "exiftool") -> MetadataEngine:
+
+def create_engine(name: "str | None" = None) -> MetadataEngine:
     """Build the engine registered under `name`.
 
-    Raises ValueError for unknown names so a corrupt settings.json can never
-    silently select the wrong engine (load_settings already guards this).
+    `None` (or omitting the argument) selects DEFAULT_ENGINE for this
+    platform. Raises ValueError for unknown names so a corrupt settings.json
+    can never silently select the wrong engine (load_settings guards this).
     """
+    if name is None:
+        name = DEFAULT_ENGINE
     if name == "exiftool":
         return ExifToolEngine()
     if name == "python":
@@ -41,5 +50,6 @@ __all__ = [
     "PythonEngine",
     "ENGINE_NAMES",
     "ENGINE_LABELS",
+    "DEFAULT_ENGINE",
     "create_engine",
 ]

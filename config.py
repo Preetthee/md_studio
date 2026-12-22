@@ -20,6 +20,13 @@ from pathlib import Path
 
 APP_NAME = "MD Studio"
 
+# True when running inside the Android APK built by python-for-android
+# (Phase F). p4a sets ANDROID_ARGUMENT for every app launch, so this is the
+# reliable runtime marker; desktop launches never see it. Shared logic uses
+# it to pick platform defaults (e.g. the built-in metadata engine, which has
+# no ExifTool/Perl binary to lean on inside an APK).
+IS_ANDROID = "ANDROID_ARGUMENT" in os.environ
+
 
 def _project_root() -> Path:
     return Path(__file__).resolve().parent

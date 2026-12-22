@@ -8,14 +8,16 @@ file simply yields defaults instead of an error. No UI imports.
 import json
 
 from config import DATA_DIR, EXPLORER_VIEWS, EXPLORER_VIEW_DEFAULT
-from core.engines import ENGINE_NAMES
+from core.engines import DEFAULT_ENGINE, ENGINE_NAMES
 
 SETTINGS_PATH = DATA_DIR / "settings.json"
 
 DEFAULTS = {
     "appearance": "dark",           # "dark" or "light"
     "recursive_scan": False,        # default for the Explorer recursive toggle
-    "metadata_engine": "exiftool",  # engine key; must be in ENGINE_NAMES
+    # Engine key; must be in ENGINE_NAMES. Platform default: ExifTool on
+    # desktops, the built-in engine on Android (no ExifTool binary in APKs).
+    "metadata_engine": DEFAULT_ENGINE,
     "backup_before_write": True,    # one-time .bak copy before first modification
     "explorer_view": EXPLORER_VIEW_DEFAULT,  # Explorer list or tile grid
 }

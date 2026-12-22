@@ -216,20 +216,49 @@ Stored in `settings.json` next to the app:
 | `metadata_engine` | `exiftool` | Active metadata engine. |
 | `backup_before_write` | `true` | Create `.bak` backups before first write. |
 
+## Android app
+
+MD Studio runs on Android too (Phase F): a Kivy port of the core flow —
+pick a folder, review filesystem vs embedded dates, and batch-fix timestamps.
+It ships as a debug APK attached to every release; sideload it by opening the
+APK on the phone.
+
+- On first launch, grant **All files access** (Android 11+ requires this for
+  the app to read your media folder; the app walks you to the system page).
+- Folder selection is an in-app navigator over your shared storage — no
+  file-picker dialog needed.
+- The **built-in Python engine** is the default on Android (it covers
+  MP4/MOV/M4V, JPEG and HEIC with zero external dependencies); ExifTool and
+  Perl do not ship inside an APK.
+- Backup-before-write, verification, and history all behave exactly as on
+  desktop — the same `core/` logic powers both UIs.
+
+Building the APK locally (Linux or WSL required by python-for-android):
+
+```
+pip install buildozer
+buildozer -v android debug
+```
+
+The APK lands in `bin/`. CI (`.github/workflows/android.yml`) builds it
+automatically on every published release.
+
 ## Project layout
 
 ```
-main.py               entry point
-config.py             colours, navigation, extensions, paths
+main.py               entry point (dispatches desktop vs Android)
+config.py             colours, navigation, extensions, paths, platform flags
 core/                 pure logic: scanner, metadata, plans, batches,
                       verification, capabilities, engines/
 ui/                   CustomTkinter pages: dashboard, explorer (with the
                       metadata preview), metadata editor, history, settings,
                       main window
+androidui/            Kivy Android UI (flow.py = pure logic, app.py = UI)
 utils/                logging, history, settings, icon helpers
 assets/               icons and README screenshots
 tools/                bundled exiftool.exe
 scripts/              build and icon tooling
+buildozer.spec        Android packaging configuration
 ```
 
 ## Credits

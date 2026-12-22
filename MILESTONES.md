@@ -269,6 +269,53 @@ batches:
   smoke all green; batch-vs-single read equivalence checked on 30 files;
   scanner shape checks (sorted, typed, real paths, media-only kinds).
 
+## Phase F — Android port (implemented 2026-12-22)
+
+Kivy port of the core flow, packaged as a sideload APK. Decision record:
+neither python-for-android nor Chaquopy ships a Tk/tkinter recipe, so the
+CustomTkinter UI cannot ride into an APK unchanged; the architecture pays
+off because all of `core/` is UI-free and reused untouched. Scope chosen
+with Preetthee: **core flow only** (pick folder → review dates → batch-fix),
+Kivy route, built-in engine as the Android default.
+
+- **Platform seam:** `config.IS_ANDROID` (p4a sets `ANDROID_ARGUMENT` on
+  every launch). `core.engines.DEFAULT_ENGINE` picks the built-in engine on
+  Android (no Perl/ExifTool binary in an APK) and ExifTool elsewhere;
+  `create_engine(None)` selects it, and `utils.settings` defaults follow.
+  A stale ExifTool preference on a phone falls back to built-in at startup
+  when the engine reports unavailable.
+- **Entry dispatch:** `main.py` runs `androidui.app.run_android()` on
+  Android, the CustomTkinter `MainWindow` everywhere else. One repo, one
+  source tree, two UI layers.
+- **`androidui/flow.py`** — pure logic, no Kivy: `list_subfolders`,
+  `parent_folder`, and `load_folder` (core.scanner scan + engine batch-read
+  in chunks of 25 + core.metadata mismatch comparison → `FileRow`s with
+  embedded date, mismatch flag, selection state). Runs on any platform.
+- **`androidui/app.py`** — Kivy UI: All-files-access permission gate
+  (MANAGE_EXTERNAL_STORAGE via settings intent on API 30+), in-app folder
+  navigator over shared storage (no SAF needed — keeps pathlib working),
+  file list with filesystem-vs-embedded dates and mismatch highlighting,
+  recursive/backup toggles, and batch fixing through the existing
+  `BatchProcessor` (worker thread, events queue polled by `Clock`, cancel
+  at file boundaries, history recorded via `utils.logger`). Hardware Back
+  navigates Files → picker before exiting.
+- **Packaging:** `buildozer.spec` at the repo root bundles only `main.py`,
+  `config.py`, `core/`, `utils/`, `androidui/` (ui/, tools/, assets/
+  excluded). python-for-android pinned to tag v2026.05.09; API 34 target,
+  min API 24, arm64-v8a only (keeps CI time sane for a personal app).
+  Portrait orientation; Charcoal & Amber palette carried into the Kivy
+  widgets via `config.PALETTE`.
+- **CI:** `.github/workflows/android.yml` builds a debug APK on every
+  published release (ubuntu runner, buildozer, version rewritten from the
+  tag) and uploads it as an extra release asset beside the desktop
+  installers.
+- **Verified:** Android flow smoke (23 checks: navigation helpers, mismatch
+  detection on a real JPEG + real HEIC, batch fix + backup + rerun-skip,
+  platform engine defaults in a simulated-Android subprocess) and Android
+  UI import smoke (9 checks, stubbed Kivy — no cp315 wheels exist yet, so
+  the real UI is validated by the CI APK build). Desktop regression: launch
+  smoke + B suite (46) green after the shared-code changes.
+
 ## Phase C — UX and performance overhaul (Preetthee feedback 2026-12-20)
 
 Phase C implementation notes (C1–C3, implemented and verified):

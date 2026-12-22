@@ -1,0 +1,54 @@
+name: Android APK
+
+# Builds the Android debug APK (Phase F) and attaches it to the release that
+# triggered this workflow. Runs after the main release workflow has published
+# the release, so the APK lands as an extra asset beside the desktop installers.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            zip unzip git autoconf libtool pkg-config ccache \
+            zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 \
+            cmake libffi-dev libssl-dev openjdk-17-jdk
+
+      - name: Install buildozer
+        run: |
+          python -m pip install --upgrade pip
+          pip install buildozer cython
+
+      - name: Set APK version from the release tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          sed -i "s/^version = .*/version = ${VERSION}/" buildozer.spec
+          grep '^version' buildozer.spec
+
+      - name: Build debug APK
+        run: buildozer -v android debug
+
+      - name: Upload APK to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" bin/*-debug.apk --clobber
