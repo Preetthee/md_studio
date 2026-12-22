@@ -1,6 +1,6 @@
 # MD Studio — Milestone Plan (Mentor Mode)
 
-> Working document. The owner implements each phase; the assistant provides
+> Working document. Preetthee implements each phase; the assistant provides
 > specs, reviews code, and helps debug. Move to the next phase only after
 > the current one passes its acceptance criteria.
 >
@@ -22,15 +22,15 @@
 | 7 — Verification and history | M7 | `core/verifier.py`, `utils/logger.py`, `ui/history_panel.py`, `core/processor.py`, `ui/monitor_panel.py`, `ui/main_window.py`, `main.py` | **Implemented** |
 | 8 — Polish | M8 | `config.py`, `utils/settings.py`, `utils/icons.py`, `ui/settings_panel.py`, `ui/main_window.py`, `ui/file_browser.py`, `core/exiftool.py`, `utils/logger.py`, `scripts/build_exe.ps1` | **Implemented** |
 | A — Engine seam & rename | Dual-engine plan A | `core/engines/*`, `core/metadata.py`, `core/processor.py`, `core/verifier.py`, `utils/settings.py`, `ui/*`, `config.py`, `scripts/build_exe.ps1` | **Implemented** |
-| C1 — Quick UX wins | Owner feedback 1, 3, 8 | `ui/monitor_panel.py`, `ui/settings_panel.py`, `ui/main_window.py`, `core/engines/*` | **Implemented** |
-| C2 — Explorer performance | Owner feedback 2, 5 (partial) | `ui/file_browser.py` | **Implemented** |
-| C3 — Explorer info + viewer merge | Owner feedback 4, 5 | `ui/file_browser.py`, `ui/metadata_panel.py`, `config.py`, `ui/main_window.py`, `utils/settings.py` | **Implemented** |
-| C4 — Color scheme redesign | Owner feedback 6 | `config.py`, `ui/*` | **Implemented** |
-| C5 — Dashboard | Owner feedback 7 | `ui/dashboard_panel.py`, `ui/main_window.py` | **Implemented** |
+| C1 — Quick UX wins | Preetthee feedback 1, 3, 8 | `ui/monitor_panel.py`, `ui/settings_panel.py`, `ui/main_window.py`, `core/engines/*` | **Implemented** |
+| C2 — Explorer performance | Preetthee feedback 2, 5 (partial) | `ui/file_browser.py` | **Implemented** |
+| C3 — Explorer info + viewer merge | Preetthee feedback 4, 5 | `ui/file_browser.py`, `ui/metadata_panel.py`, `config.py`, `ui/main_window.py`, `utils/settings.py` | **Implemented** |
+| C4 — Color scheme redesign | Preetthee feedback 6 | `config.py`, `ui/*` | **Implemented** |
+| C5 — Dashboard | Preetthee feedback 7 | `ui/dashboard_panel.py`, `ui/main_window.py` | **Implemented** |
 | B — Pure-Python engine (MP4/MOV) | Dual-engine plan B | `core/engines/python_engine.py`, `core/engines/__init__.py`, `README.md` | **Implemented** |
 | D1 — JPEG in the built-in engine | Dual-engine expansion | `core/engines/jpeg_exif.py`, `core/engines/python_engine.py`, `README.md` | **Implemented** |
 | D2 — HEIC in the built-in engine | Dual-engine expansion | `core/engines/heic_exif.py`, `core/engines/tiff_core.py`, `core/engines/python_engine.py`, `core/capabilities.py`, `README.md` | **Implemented** |
-| Windows console-flash fix | Owner report | `core/engines/exiftool_engine.py` | **Implemented** |
+| Windows console-flash fix | Preetthee report | `core/engines/exiftool_engine.py` | **Implemented** |
 
 ## Phase B — Pure-Python MP4/MOV engine (implemented 2026-12-21)
 
@@ -79,7 +79,7 @@ registered as `"python"` / "Python (built-in)" in `core/engines/__init__.py`
 ## macOS port (implemented 2026-12-21)
 
 The app now builds and runs on macOS; releases ship Mac `.app` zips built by
-CI (owner decision: CI builds it, real-Mac verification is a one-time check).
+CI (Preetthee decision: CI builds it, real-Mac verification is a one-time check).
 
 - **`config.py` data dir is platform-aware.** Windows unchanged (project
   root in dev, exe dir when frozen). macOS: `~/Library/Application Support/
@@ -162,7 +162,7 @@ and writer, wired into `PythonEngine` (no new dependencies, no executables).
 
 ## Windows console-flash fix (implemented 2026-12-21)
 
-Owner report: the installed app "kept opening and closing a cmd/terminal"
+Preetthee report: the installed app "kept opening and closing a cmd/terminal"
 repeatedly while working, stealing focus from other tasks.
 
 - **Root cause:** the app is built `--windowed` (no console), but
@@ -233,7 +233,7 @@ executables, and the engine never shells out to ExifTool.
   paths — plus B (46), C (20), C3 (31), C5 (14) and D1 (36) regressions
   green, zero callback errors.
 
-## Phase C — UX and performance overhaul (owner feedback 2026-12-20)
+## Phase C — UX and performance overhaul (Preetthee feedback 2026-12-20)
 
 Phase C implementation notes (C1–C3, implemented and verified):
 
@@ -261,7 +261,7 @@ Phase C implementation notes (C1–C3, implemented and verified):
   generated and applied, selection survives re-render and mode switches,
   scroll re-render, resize, empty folder) + C1/C2 regression suite, zero
   callback errors.
-- C4: owner-approved "Charcoal & Amber" palette (DaVinci-style) replaces the
+- C4: Preetthee-approved "Charcoal & Amber" palette (DaVinci-style) replaces the
   blue theme in `config.py` — neutral charcoal greys, amber accent. New
   `accent_hover` and `on_accent` palette keys replace hardcoded hover blues
   and white-on-accent text (monitor Start, Explorer Browse, header Update
@@ -270,7 +270,7 @@ Phase C implementation notes (C1–C3, implemented and verified):
   the same semantic roles. Three exact-hex mockups were rendered and shown
   before committing.
 
-Owner-reported issues, prioritized by impact:
+Preetthee-reported issues, prioritized by impact:
 
 ### C1 — Quick UX wins (P1, do first)
 
@@ -755,8 +755,8 @@ do it all off the UI thread.
 
 ## Review workflow
 
-1. Owner implements the current phase and runs it.
-2. Owner says "review phase N"; assistant reads the files and reports bugs,
+1. Preetthee implements the current phase and runs it.
+2. Preetthee says "review phase N"; assistant reads the files and reports bugs,
    design issues, and acceptance-criteria gaps.
 3. Fixes are iterated until all checkboxes pass, then the next phase is
    assigned with detailed guidance.

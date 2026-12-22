@@ -285,7 +285,7 @@ class MainWindow(ctk.CTk):
                 self.dashboard_panel.pack(fill="both", expand=True)
             elif key == "explorer":
                 # File list on the left; the metadata preview is docked to
-                # the right of the list (owner request, post-C5).
+                # the right of the list (Preetthee request, post-C5).
                 split = ctk.CTkFrame(body, fg_color="transparent")
                 split.pack(fill="both", expand=True)
 

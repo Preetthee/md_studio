@@ -57,7 +57,7 @@ APP_DIR = _resource_dir()
 DATA_DIR = _data_dir()
 
 # --- Icon assets -----------------------------------------------------------
-# Bundled PNGs converted from the owner's SVG pack by scripts/convert_icons.py.
+# Bundled PNGs converted from Preetthee's SVG pack by scripts/convert_icons.py.
 ASSETS_DIR = APP_DIR / "assets" / "icons"
 
 ICON_FILES = {
@@ -76,7 +76,7 @@ ICON_FILES = {
 ICONS = {name: str(ASSETS_DIR / filename) for name, filename in ICON_FILES.items()}
 
 # --- Color palette ---------------------------------------------------------
-# Dark theme: "Charcoal & Amber" (owner-approved, C4). Neutral charcoal
+# Dark theme: "Charcoal & Amber" (Preetthee-approved, C4). Neutral charcoal
 # greys keep photo colors unbiased; amber is the single accent, in the
 # spirit of DaVinci Resolve. The light theme mirrors the same semantic
 # roles with adjusted contrast (warm neutrals, darker amber). Keys are
