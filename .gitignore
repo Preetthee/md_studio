@@ -16,6 +16,7 @@ settings.json
 build/
 dist/
 *.spec
+!buildozer.spec
 
 # Backup copies made beside media files by batch runs
 *.bak

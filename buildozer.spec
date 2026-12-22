@@ -1,0 +1,81 @@
+# Buildozer configuration for the Android port of MD Studio (Phase F).
+#
+# This spec lives at the repository root so the Android APK bundles the same
+# source tree the desktop app uses: main.py dispatches on config.IS_ANDROID,
+# and only the shared logic (core/, utils/, androidui/, config.py) ships in
+# the APK. The desktop-only layers (ui/, tools/, assets/, scripts, tests, CI)
+# are excluded below.
+#
+# The version line is rewritten by .github/workflows/android.yml from the
+# release tag before each build; the value here only matters for local
+# smoke builds.
+
+[app]
+# (str) Title of the application
+title = MD Studio
+
+# (str) Package name
+package.name = mdstudio
+
+# (str) Package domain (used for the full package identifier)
+package.domain = org.preetthee
+
+# (str) Source directory: the repository root
+source.dir = .
+
+# (list) Source file extensions to include in the APK
+source.include_exts = py,png,json
+
+# (list) Source directories excluded from the APK. The CustomTkinter UI,
+# bundled ExifTool, screenshots, docs helpers, and CI never ship on Android;
+# the built-in Python engine covers MP4/MOV/JPEG/HEIC there.
+source.exclude_dirs = ui, tools, assets, scripts, tests, .github, .venv, bin, .opencode
+
+# (str) Files/dirs to exclude by pattern
+source.exclude_pattern = **/__pycache__/**,**/*.pyc,**/*~
+
+# (str) Application versioning; CI replaces this from the release tag
+version = 1.0.0
+
+# (list) Application orientation
+orientation = portrait
+
+# (str) Launcher icon (read from the repo at build time)
+icon.filename = assets/icons/logo.png
+
+# (list) Application requirements: Kivy is the UI toolkit for the APK.
+requirements = python3,kivy
+
+# (str) Presplash
+# (none yet)
+
+# --- Android build settings -------------------------------------------------
+
+# (int) Android API to target
+android.api = 34
+
+# (int) Minimum Android API (Android 7.0)
+android.minapi = 24
+
+# (list) Target architectures. arm64 only keeps CI build time sane for a
+# personal sideload app; add armeabi-v7a later if needed.
+android.archs = arm64-v8a
+
+# (list) Permissions. MANAGE_EXTERNAL_STORAGE ("All files access") is
+# requested at runtime by androidui/app.py; the legacy storage permissions
+# cover Android 10 and below.
+android.permissions = WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE,MANAGE_EXTERNAL_STORAGE
+
+# (bool) Allow the app data to be included in Android backups
+android.allow_backup = true
+
+# (str) Pin python-for-android to the current release tag (buildozer clones
+# this ref; tags carry the "v" prefix).
+p4a.branch = v2026.05.09
+
+[buildozer]
+# (int) Log level (0 = error only, 1 = info, 2 = debug)
+log_level = 2
+
+# (int) Display warning if buildozer is run as root
+warn_on_root = 0
