@@ -51,6 +51,17 @@ class MetadataEngine(abc.ABC):
         both yield an empty dict.
         """
 
+    def read_metadata_json_many(self, paths) -> list[dict]:
+        """Return one metadata dict per input path, aligned by position.
+
+        The default loops the single-file read. CLI-driven engines can
+        override this to batch many files into one process invocation,
+        which is dramatically cheaper when a job touches thousands of
+        files (one ExifTool startup instead of one per file). Never
+        raises: unreadable files yield {}.
+        """
+        return [self.read_metadata_json(path) for path in paths]
+
     def check_for_update(self) -> dict:
         """Compare against an upstream release.
 

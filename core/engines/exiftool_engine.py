@@ -396,3 +396,57 @@ class ExifToolEngine(MetadataEngine):
         if isinstance(data, list):
             return data[0] if data else {}
         return data if isinstance(data, dict) else {}
+
+    # Number of files passed to a single ExifTool read invocation. Small
+    # enough to keep the command line short and the timeout honest, large
+    # enough that Perl startup dominates once instead of per file.
+    _READ_BATCH_SIZE = 25
+
+    def read_metadata_json_many(self, paths) -> list[dict]:
+        """Batch-read metadata via one ExifTool call per chunk of files.
+
+        ExifTool accepts many files at once and emits a JSON array whose
+        entries carry a "SourceFile" key; results are matched back by
+        normalized path. ExifTool exits 1 on mere warnings while still
+        printing valid JSON, so parsing does not depend on the exit code.
+        Anything unparseable or missing falls back to a per-file read, so
+        one bad file can never sink the whole chunk. Never raises.
+        """
+        results: list[dict] = [{}] * len(paths)
+        for start in range(0, len(paths), self._READ_BATCH_SIZE):
+            chunk_paths = [Path(p) for p in paths[start:start + self._READ_BATCH_SIZE]]
+            chunk = [str(p) for p in chunk_paths]
+            timeout = max(30, 15 * len(chunk))
+            result = self.execute_command(["-json", *chunk], timeout=timeout)
+
+            parsed = None
+            if result.stdout.strip():
+                try:
+                    data = json.loads(result.stdout)
+                    # One file yields a dict; several yield a list.
+                    if isinstance(data, dict):
+                        data = [data]
+                    if isinstance(data, list):
+                        parsed = data
+                except json.JSONDecodeError:
+                    parsed = None
+
+            by_source = {}
+            for item in parsed or []:
+                if isinstance(item, dict):
+                    source = item.get("SourceFile")
+                    if isinstance(source, str):
+                        by_source[os.path.normcase(source)] = item
+
+            for offset, path_str in enumerate(chunk):
+                entry = by_source.get(os.path.normcase(path_str))
+                if entry is None:
+                    # Chunk failed wholesale or skipped this file: read it
+                    # alone, which reproduces the single-file path exactly.
+                    results[start + offset] = self.read_metadata_json(
+                        chunk_paths[offset]
+                    )
+                    continue
+                entry.pop("SourceFile", None)
+                results[start + offset] = entry
+        return results

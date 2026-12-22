@@ -233,6 +233,42 @@ executables, and the engine never shells out to ExifTool.
   paths — plus B (46), C (20), C3 (31), C5 (14) and D1 (36) regressions
   green, zero callback errors.
 
+## Phase E — RAM and responsiveness pass (implemented 2026-12-22)
+
+Bug hunt plus optimization after v1.3.0, targeting large folders and long
+batches:
+
+- **Folder selection no longer freezes the UI.** `FileBrowser.load_folder`
+  ran `scan_directory` on the UI thread; a folder with thousands of entries
+  (especially with "Include subfolders") blocked the window until the walk
+  finished. The scan now runs on a worker thread and results are drained by
+  `_poll_scan` through a queue, with a `_scan_generation` counter so rapid
+  Browse/toggle clicks drop stale results. The folder label shows
+  "Scanning …" while the worker runs.
+- **Scanner rewritten on `os.scandir`** (`core/scanner.py`): the extension
+  filter runs on entry names before any syscall (the directory check stays
+  ahead of it so recursion never depends on a directory carrying a media
+  extension); every matched file takes exactly one `stat()` — DirEntry
+  caches it on Windows — instead of the old `is_file()` + `Path.stat()`
+  pair on every entry. 30,000 entries across 12 subfolders (18,000 media)
+  scan in ~0.12 s. `filter_media_files` / `get_file_information` unchanged.
+- **Batch metadata pre-reads are batched per engine call.**
+  `MetadataEngine.read_metadata_json_many` (default: loop) lets CLI engines
+  read many files in one invocation. `ExifToolEngine` overrides it: chunks
+  of 25 files go through a single `exiftool -json` call, results matched
+  back by `SourceFile` (normcase), warnings do not defeat parsing (ExifTool
+  exits 1 on mere warnings but still prints JSON), and anything missing or
+  unparseable falls back to a per-file read. `BatchProcessor.run` pre-reads
+  in chunks of 25 and passes metadata into `process_file(file_info, meta=…)`;
+  cancellation/pause still evaluate per file. Measured on 60 files: 63
+  subprocess spawns instead of 120 (~2× fewer), identical results.
+- **Monitor activity log is bounded.** The Tk text widget kept every line of
+  every batch in RAM; past 4,000 lines the oldest are trimmed to 2,000
+  (colors of scrolled-away history may shift — cosmetic only).
+- **Verified:** B (46), C (20), C3 (31), C5 (14), D1 (36), D2 (68), launch
+  smoke all green; batch-vs-single read equivalence checked on 30 files;
+  scanner shape checks (sorted, typed, real paths, media-only kinds).
+
 ## Phase C — UX and performance overhaul (Preetthee feedback 2026-12-20)
 
 Phase C implementation notes (C1–C3, implemented and verified):

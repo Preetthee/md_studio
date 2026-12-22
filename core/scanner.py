@@ -2,8 +2,15 @@
 
 Pure logic only — no UI imports. Everything the File Explorer page needs
 comes from this module.
+
+Scanning uses os.scandir rather than Path.rglob: the extension filter runs
+on directory-entry names before any stat() syscall, and every matched file
+takes exactly one stat() (DirEntry caches the result on Windows). That
+keeps folders with tens of thousands of entries fast instead of issuing
+two syscalls per entry, which used to make folder selection lag.
 """
 
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -49,31 +56,72 @@ def get_file_information(path) -> "FileInfo | None":
     )
 
 
+def _make_file_info(name: str, full_path: str, suffix: str, stat) -> "FileInfo | None":
+    """Build a FileInfo from a scandir entry's cached stat, or None.
+
+    Anomalous timestamps (negative or out of range) yield None instead of
+    raising, so one bad entry never sinks the whole scan.
+    """
+    try:
+        return FileInfo(
+            path=Path(full_path),
+            name=name,
+            size_bytes=stat.st_size,
+            file_modify_date=datetime.fromtimestamp(stat.st_mtime),
+            extension=suffix,
+            kind=kind_for_extension(suffix),
+        )
+    except (OSError, ValueError, OverflowError):
+        return None
+
+
 def scan_directory(path, recursive: bool = False) -> list[FileInfo]:
     """Scan a folder and return FileInfo objects for supported media files.
 
     Unreadable entries are skipped rather than raising. Results are sorted
     by file name (case-insensitive). With `recursive=True`, subfolders are
-    scanned as well.
+    scanned as well. Non-media entries are filtered by name alone, so they
+    cost no stat() call.
     """
     root = Path(path)
     if not root.is_dir():
         return []
 
-    candidates = root.rglob("*") if recursive else root.iterdir()
-
     results: list[FileInfo] = []
-    for candidate in candidates:
+    pending = [str(root)]
+
+    while pending:
+        directory = pending.pop()
         try:
-            if not candidate.is_file():
-                continue
-            if candidate.suffix.lower() not in SUPPORTED_EXTENSIONS:
-                continue
-            info = get_file_information(candidate)
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    try:
+                        # Directory check first: recursion must not depend
+                        # on a directory carrying a media extension. On
+                        # Windows and modern POSIX this is a free attribute
+                        # lookup from the directory enumeration, not a
+                        # stat() syscall, so the media filter still saves
+                        # the expensive stat() for non-media files.
+                        if recursive and entry.is_dir(follow_symlinks=False):
+                            pending.append(entry.path)
+                            continue
+                        suffix = os.path.splitext(entry.name)[1].lower()
+                        if suffix not in SUPPORTED_EXTENSIONS:
+                            continue
+                        if not entry.is_file():
+                            continue
+                        info = _make_file_info(
+                            entry.name, entry.path, suffix, entry.stat()
+                        )
+                        if info is not None:
+                            results.append(info)
+                    except OSError:
+                        continue
         except OSError:
             continue
-        if info is not None:
-            results.append(info)
+
+        if not recursive:
+            break
 
     results.sort(key=lambda item: item.name.lower())
     return results

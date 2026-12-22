@@ -29,6 +29,13 @@ from utils.settings import load_settings, save_settings
 
 _POLL_MS = 120
 
+# The activity log is a Tk text widget; every batch line lives in RAM.
+# Past the cap, the oldest lines are dropped so a 50,000-file batch cannot
+# grow the widget (and memory) without bound. The counter counts inserted
+# lines; trimming keeps the most recent _LOG_KEEP_LINES of them.
+_LOG_MAX_LINES = 4000
+_LOG_KEEP_LINES = 2000
+
 
 class MonitorPanel(ctk.CTkFrame):
     """Configure and observe a metadata batch over the Explorer's file list."""
@@ -62,6 +69,7 @@ class MonitorPanel(ctk.CTkFrame):
         self.job_total = 0
         self._counters = {COMPLETED: 0, FAILED: 0, SKIPPED: 0}
         self._log_tags_done: set[str] = set()
+        self._log_line_count = 0
 
         self._build()
 
@@ -410,6 +418,17 @@ class MonitorPanel(ctk.CTkFrame):
             self.log_box.tag_add(color, start, f"{start} linestart")
         self.log_box.see("end")
         self.log_box.configure(state="disabled")
+
+        # Bound memory: trim the oldest lines once the log grows too long.
+        # "end-Nlines" keeps the freshest lines; earlier color tags shift
+        # with the text, so only old (scrolled-away) history loses exact
+        # coloring, which nobody sees anyway.
+        self._log_line_count += 1
+        if self._log_line_count > _LOG_MAX_LINES:
+            self.log_box.delete(
+                "1.0", f"end-{_LOG_MAX_LINES - _LOG_KEEP_LINES}lines"
+            )
+            self._log_line_count = _LOG_KEEP_LINES
 
 
 def _fmt_time(seconds: float) -> str:

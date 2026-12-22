@@ -113,6 +113,12 @@ class FileBrowser(ctk.CTkFrame):
         # Last scan's FileInfo objects; the Monitor page batches over this list.
         self.files: list = []
 
+        # Background-scan state: load_folder runs the scan on a worker and
+        # polls the result here. `_scan_generation` marks which scan is
+        # current so rapid Browse/toggle clicks drop stale results.
+        self._scan_generation = 0
+        self._scan_results: "queue.Queue" = queue.Queue()
+
         # Virtualization state: index -> widget for the visible slice.
         self._visible_rows: dict[int, ctk.CTkFrame] = {}
         self._grid_tiles: dict[int, ctk.CTkFrame] = {}
@@ -276,18 +282,64 @@ class FileBrowser(ctk.CTkFrame):
             self.load_folder(self.current_folder)
 
     def load_folder(self, path):
-        """Scan `path` and populate the virtualized list or grid."""
+        """Start a background scan of `path`; the UI thread never blocks.
+
+        Large folders (thousands of entries, recursive) used to freeze the
+        window while scan_directory ran inline. The scan now runs on a
+        worker thread and results arrive through a queue drained by
+        `_poll_scan`. A generation counter drops results from scans a
+        later load_folder has superseded.
+        """
         self.current_folder = Path(path)
         self.selected_file = None
         self._destroy_all_items()
+        self._scan_generation += 1
+
+        self.folder_label.configure(
+            text=f"Scanning {self.current_folder} \u2026",
+            text_color=PALETTE["text"],
+        )
+        if self.on_files_changed is not None:
+            self.on_files_changed(0)
+
+        worker = threading.Thread(
+            target=self._scan_worker,
+            args=(self.current_folder, self.recursive_var.get(),
+                  self._scan_generation),
+            daemon=True,
+        )
+        worker.start()
+        self._poll_scan()
+
+    def _scan_worker(self, folder, recursive, generation):
+        """Runs off the UI thread: scan, then hand the result over."""
+        files = scan_directory(folder, recursive=recursive)
+        self._scan_results.put((generation, files))
+
+    def _poll_scan(self):
+        """Runs on the UI thread: apply the freshest scan result."""
+        try:
+            generation, files = self._scan_results.get_nowait()
+        except queue.Empty:
+            if self.winfo_exists():
+                self.after(60, self._poll_scan)
+            return
+
+        if generation != self._scan_generation:
+            # Superseded by a newer load_folder; keep polling for that one.
+            self._poll_scan()
+            return
+
+        self._apply_scan(files)
+
+    def _apply_scan(self, files):
+        """Populate the virtualized list or grid from a finished scan."""
+        self.files = files
 
         self.folder_label.configure(
             text=str(self.current_folder),
             text_color=PALETTE["text"],
         )
-
-        files = scan_directory(self.current_folder, recursive=self.recursive_var.get())
-        self.files = files
 
         if files:
             self._hide_empty()

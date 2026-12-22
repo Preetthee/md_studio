@@ -171,6 +171,11 @@ def execute_dry_run(engine, file_info, source_tag: str, destinations) -> FilePla
 
 # --- batch execution (Milestone 6) ------------------------------------------
 
+# Files per batched metadata pre-read in BatchProcessor.run(). Matching
+# ExifToolEngine._READ_BATCH_SIZE keeps one engine call aligned with one
+# ExifTool invocation; other engines simply loop internally.
+_READ_CHUNK = 25
+
 
 @dataclass(frozen=True)
 class FileResult:
@@ -244,8 +249,13 @@ class BatchProcessor:
 
     # --- execution --------------------------------------------------------------
 
-    def process_file(self, file_info) -> FileResult:
-        """Apply the plan to one file. Never raises; outcome is a FileResult."""
+    def process_file(self, file_info, meta: dict | None = None) -> FileResult:
+        """Apply the plan to one file. Never raises; outcome is a FileResult.
+
+        `meta` optionally carries pre-read engine metadata (the batch loop
+        reads many files in one engine call); when omitted the file reads
+        its own metadata here.
+        """
 
         def result(status, message):
             return FileResult(path=file_info.path, name=file_info.name,
@@ -275,7 +285,9 @@ class BatchProcessor:
                 f"{format_label(file_info.extension)} files.",
             )
 
-        timestamps = get_timestamp_fields(read_metadata(self.engine, file_info.path))
+        if meta is None:
+            meta = read_metadata(self.engine, file_info.path)
+        timestamps = get_timestamp_fields(meta)
         plan = build_plan(file_info, timestamps, self.job.source_tag,
                           destinations)
 
@@ -352,7 +364,15 @@ class BatchProcessor:
             "destinations": list(self.job.destinations),
         })
 
-        for index, file_info in enumerate(self.job.files):
+        # Pre-read metadata in chunks: one engine call covers up to
+        # _READ_CHUNK files instead of one call per file. Cancellation and
+        # pause still evaluate per file, between events.
+        metas: list = []
+
+        index = 0
+        while index < total:
+            file_info = self.job.files[index]
+
             # Cancellation and pause are evaluated only between files.
             if self.cancel_event.is_set():
                 cancelled = True
@@ -369,10 +389,22 @@ class BatchProcessor:
                 "kind": "current", "index": index, "name": file_info.name,
             })
 
-            result = self.process_file(file_info)
+            if not metas:
+                chunk = self.job.files[index:index + _READ_CHUNK]
+                metas = list(self.engine.read_metadata_json_many(
+                    [item.path for item in chunk]
+                ))
+                # Contract says one entry per path; tolerate a short list so
+                # a misbehaving engine degrades to empty metadata instead
+                # of crashing the batch.
+                while len(metas) < len(chunk):
+                    metas.append({})
+
+            result = self.process_file(file_info, meta=metas.pop(0))
             counts[result.status] += 1
             processed += 1
             self.events.put({"kind": "file", "index": index, "result": result})
+            index += 1
 
         summary = {
             "total": total,
