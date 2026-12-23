@@ -1,4 +1,5 @@
-"""Pure-Python metadata engine (Phase B + D1 + D2): MP4/MOV/M4V, JPEG, HEIC.
+"""Pure-Python metadata engine (Phase B + D1 + D2 + G): MP4/MOV/M4V, JPEG,
+HEIC, PNG.
 
 Hand-rolled ISO-BMFF (QuickTime/MP4) box walker for video, a hand-rolled
 JPEG marker/TIFF parser for JPEG images, and a hand-rolled HEIF container
@@ -41,7 +42,7 @@ import struct
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from core.engines import heic_exif, jpeg_exif
+from core.engines import heic_exif, jpeg_exif, png_exif
 from core.engines.base import ExecResult, MetadataEngine
 
 # QuickTime epoch: seconds it sits ahead of the Unix epoch.
@@ -55,7 +56,9 @@ _DATE_FORMAT = "%Y:%m:%d %H:%M:%S"
 _MP4_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v"})
 _JPEG_EXTENSIONS = frozenset({".jpg", ".jpeg"})
 _HEIC_EXTENSIONS = frozenset({".heic", ".heif"})
-SUPPORTED_EXTENSIONS = _MP4_EXTENSIONS | _JPEG_EXTENSIONS | _HEIC_EXTENSIONS
+_PNG_EXTENSIONS = frozenset({".png"})
+SUPPORTED_EXTENSIONS = (_MP4_EXTENSIONS | _JPEG_EXTENSIONS
+                        | _HEIC_EXTENSIONS | _PNG_EXTENSIONS)
 
 # Boxes whose fixed-size headers hold timestamps this engine manages.
 _DATE_BOXES = frozenset({"mvhd", "tkhd", "mdhd"})
@@ -250,7 +253,8 @@ class PythonEngine(MetadataEngine):
         files a zero or all-ones header value means "not set" and is
         omitted; ``DateTimeOriginal`` is reported as an alias of
         ``CreateDate`` because the container has no native field for it.
-        JPEG and HEIC files yield the Exif date tags actually present.
+        JPEG files yield the Exif date tags actually present; PNG files
+        report tIME/tEXt/eXIf values with ExifTool's read priority.
         """
         path = Path(path)
         extension = path.suffix.lower()
@@ -258,6 +262,8 @@ class PythonEngine(MetadataEngine):
             return jpeg_exif.read_jpeg_dates(path)
         if extension in _HEIC_EXTENSIONS:
             return heic_exif.read_heic_dates(path)
+        if extension in _PNG_EXTENSIONS:
+            return png_exif.read_png_dates(path)
         if extension not in _MP4_EXTENSIONS:
             return {}
         try:
@@ -329,7 +335,7 @@ class PythonEngine(MetadataEngine):
         if extension not in SUPPORTED_EXTENSIONS:
             return [
                 f"Error: Unsupported format '{path.suffix}' - the built-in "
-                f"engine handles MP4, MOV, M4V, JPEG and HEIC "
+                f"engine handles MP4, MOV, M4V, JPEG, HEIC and PNG "
                 f"({file_arg})"
             ]
         if not path.exists():
@@ -337,10 +343,13 @@ class PythonEngine(MetadataEngine):
 
         jpeg = extension in _JPEG_EXTENSIONS
         heic = extension in _HEIC_EXTENSIONS
+        png = extension in _PNG_EXTENSIONS
         if jpeg:
             known_tags = jpeg_exif.DATE_TAGS
         elif heic:
             known_tags = heic_exif.DATE_TAGS
+        elif png:
+            known_tags = png_exif.DATE_TAGS
         else:
             known_tags = _TAG_MAP
 
@@ -385,6 +394,8 @@ class PythonEngine(MetadataEngine):
                 file_errors = jpeg_exif.write_jpeg_dates(path, targets)
             elif heic:
                 file_errors = heic_exif.write_heic_dates(path, targets)
+            elif png:
+                file_errors = png_exif.write_png_dates(path, targets)
             else:
                 file_errors = self._patch(path, targets)
 
