@@ -73,12 +73,19 @@ jobs:
           pip install buildozer cython
 
       - name: Point JAVA_HOME at the installed JDK
-        # The runner's default JAVA_HOME may be a Java too new for the
-        # Gradle/AGP versions python-for-android pulls in; use the JDK we
-        # just installed (17 when available, else 21).
+        # The runner's default JAVA_HOME is Java 25, which p4a's Gradle
+        # may not support; pick the JDK the workflow installed (17, else
+        # 21) explicitly rather than trusting the PATH javac.
         run: |
-          echo "JAVA_HOME=$(dirname "$(dirname "$(readlink -f "$(which javac)")")")" >> "$GITHUB_ENV"
-          java -version
+          for d in /usr/lib/jvm/temurin-17-jdk-amd64 \
+                   /usr/lib/jvm/temurin-21-jdk-amd64; do
+            if [ -d "$d" ]; then
+              echo "JAVA_HOME=$d" >> "$GITHUB_ENV"
+              "$d/bin/java" -version
+              exit 0
+            fi
+          done
+          echo "No temurin 17/21 JDK found; keeping default JAVA_HOME"
 
       - name: Patch buildozer to skip rc build-tools
         # buildozer picks the highest version listed by `sdkmanager
@@ -107,6 +114,27 @@ jobs:
           VERSION="${VERSION#v}"
           sed -i "s/^version = .*/version = ${VERSION}/" buildozer.spec
           grep '^version' buildozer.spec
+
+      - name: Pre-accept Android SDK licenses
+        # buildozer downloads its own SDK into ~/.buildozer and then runs
+        # sdkmanager; without an accepted licence every package install is
+        # silently skipped ("license is not accepted"), which previously
+        # ended the build at "Aidl not found". Pre-create the same SDK
+        # layout buildozer would use and accept all licences up front.
+        run: |
+          SDK="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$SDK"
+          curl -sLo /tmp/commandlinetools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-6514223_latest.zip
+          unzip -q /tmp/commandlinetools.zip -d "$SDK"
+          if [ ! -x "$SDK/tools/bin/sdkmanager" ] \
+             && [ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+            mkdir -p "$SDK/tools/bin"
+            ln -sf "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+              "$SDK/tools/bin/sdkmanager"
+          fi
+          test -x "$SDK/tools/bin/sdkmanager"
+          yes | "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" --licenses
 
       - name: Build debug APK
         run: buildozer -v android debug

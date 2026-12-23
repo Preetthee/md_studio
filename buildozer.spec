@@ -54,6 +54,11 @@ requirements = python3,kivy
 # (int) Android API to target
 android.api = 34
 
+# (bool) Answer "y" to SDK licence prompts automatically; CI also
+# pre-accepts licences once (see .github/workflows/android.yml) so the
+# plain sdkmanager calls buildozer makes for platforms succeed too.
+android.accept_sdk_license = true
+
 # (int) Minimum Android API (Android 7.0)
 android.minapi = 24
 
