@@ -39,18 +39,37 @@ def _resource_dir() -> Path:
     return _project_root()
 
 
+def _dir_writable(path: Path) -> bool:
+    """True when `path` (creating it if needed) accepts a write probe."""
+    probe = path / f".md_studio_probe_{os.getpid()}"
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe.write_text("", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
 def _data_dir() -> Path:
     """Directory for user-writable data: settings.json and logs/.
 
     Windows keeps the historical behavior: the project root in development
-    and the executable's directory when frozen. macOS moves to the user's
-    Application Support folder so a frozen .app never writes inside its own
-    (potentially read-only or shared) bundle. Other Unix-like platforms use
-    an XDG-style config directory when frozen.
+    and the executable's directory when frozen — but a frozen install under
+    Program Files is not writable without elevation, so when the exe dir
+    fails a write probe the data falls back to %LOCALAPPDATA%\\MD Studio
+    (per-user, always writable). macOS moves to the user's Application
+    Support folder so a frozen .app never writes inside its own (potentially
+    read-only or shared) bundle. Other Unix-like platforms use an XDG-style
+    config directory when frozen.
     """
     if sys.platform == "win32":
         if getattr(sys, "frozen", False):
-            return Path(sys.executable).resolve().parent
+            exe_dir = Path(sys.executable).resolve().parent
+            if _dir_writable(exe_dir):
+                return exe_dir
+            local = os.environ.get("LOCALAPPDATA") or str(Path.home())
+            return Path(local) / APP_NAME
         return _project_root()
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / APP_NAME
