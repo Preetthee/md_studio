@@ -75,12 +75,13 @@ android.permissions = WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE,MANAGE_EXTERN
 android.allow_backup = true
 
 # (str) Pin python-for-android reproducibly. v2026.05.09 is the latest
-# tag but predates p4a#3366 (merged 2026-08-24), which fixes the pip/venv
-# stage that rejects android wheels ("charset_normalizer ... is not a
-# supported wheel on this platform", kivy/buildozer#2051). Clone master
-# (single-branch makes p4a.commit reachable) and hard-reset to the merge
-# commit of #3366 for an exact, reproducible pin.
-p4a.branch = master
+# tag but predates p4a#3366 (merged 2026-08-24 into develop -- the repo's
+# default branch, not master), which fixes the pip/venv stage that rejects
+# android wheels ("charset_normalizer ... is not a supported wheel on this
+# platform", kivy/buildozer#2051). Clone develop (single-branch makes
+# p4a.commit reachable) and hard-reset to the merge commit of #3366 for
+# an exact, reproducible pin.
+p4a.branch = develop
 p4a.commit = 5865575d81d53617784428ee29f57be2716311ea
 
 [buildozer]
