@@ -111,6 +111,16 @@ jobs:
           print("patched", path)
           PY
 
+      - name: Use the CI buildozer.spec from the workflow branch
+        # The app sources are checked out at the release tag, but CI
+        # infrastructure (buildozer.spec pins, e.g. p4a.branch/commit)
+        # lives on the branch the workflow was dispatched from. Restore
+        # the spec from that commit so tag builds get current CI pins;
+        # the version rewrite below still applies to it.
+        run: |
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          git checkout "$GITHUB_SHA" -- buildozer.spec
+
       - name: Set APK version from the release tag
         run: |
           VERSION="${{ steps.tag.outputs.tag }}"
