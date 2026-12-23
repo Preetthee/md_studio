@@ -50,14 +50,20 @@
 >   the app checkout is the tag (`981bb7e`). Run 51340500614 then failed
 >   at `git reset --hard <commit>` ("Could not parse object") because the
 >   merge landed on **develop** (p4a's default branch), not master —
->   spec now pins `p4a.branch = develop` (`8e6f655`), redispatched;
->   confirm the APK asset lands on v1.4.0.
->   NOTE: android.yml has never succeeded end-to-end; if this run gets past
->   the recipe builds, expect gradle/Kivy issues next and read the job log
->   the same way (search for the first non-env error).
-> - Remaining: verify the backfilled APK lands on v1.4.0; user runs the app
->   to review; optional cleanup of the A/B temp dir; stale `_exiftool_tmp`
->   edge unfixed.
+>   spec now pins `p4a.branch = develop` (`8e6f655`).
+> - **ANDROID APK SHIPPED.** Run 51341739571 (head `8e6f655`) succeeded
+>   end-to-end; **`mdstudio-1.4.0-arm64-v8a-debug.apk` (31,675,962 bytes)**
+>   is now a v1.4.0 release asset alongside the 4 desktop files.
+>   android.yml's full CI-pin set for future releases: rc build-tools skip,
+>   SDK licence pre-accept + `android.accept_sdk_license = true`, temurin
+>   17/21 JAVA_HOME, `libltdl-dev`, `p4a.branch = develop` +
+>   `p4a.commit = 5865575d81d53617784428ee29f57be2716311ea`, and the
+>   workflow restores buildozer.spec from the dispatch branch. Keep these
+>   pins in sync when bumping p4a.
+> - Remaining: user runs the app to review v1.4.0; installed exe needs the
+>   new installer to get the DATA_DIR fix; optional cleanup of the A/B temp
+>   dir (`%TEMP%\mds_ab_tmp_j71ff7fd`, ~25 GB); stale `_exiftool_tmp` edge
+>   unfixed.
 
 Read this first, then continue the work. Everything below is verified state, not speculation.
 Where something says "user-reported", it came from Preetthee's own testing.
