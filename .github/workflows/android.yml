@@ -55,7 +55,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             zip unzip git autoconf libtool pkg-config ccache \
-            zlib1g-dev cmake libffi-dev libssl-dev
+            zlib1g-dev cmake libffi-dev libssl-dev libltdl-dev
+          # libltdl-dev: the libffi recipe's configure.ac needs
+          # LT_SYS_SYMBOL_USCORE, which autoconf only finds with it
+          # installed (kivy/buildozer#1960).
           # ncurses dev libs: pinned names disappear on newer Ubuntu
           # releases (e.g. libtinfo5 on 26.04); fall back to the
           # versionless metapackages.
