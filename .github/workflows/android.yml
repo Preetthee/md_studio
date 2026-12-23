@@ -72,6 +72,35 @@ jobs:
           python -m pip install --upgrade pip
           pip install buildozer cython
 
+      - name: Point JAVA_HOME at the installed JDK
+        # The runner's default JAVA_HOME may be a Java too new for the
+        # Gradle/AGP versions python-for-android pulls in; use the JDK we
+        # just installed (17 when available, else 21).
+        run: |
+          echo "JAVA_HOME=$(dirname "$(dirname "$(readlink -f "$(which javac)")")")" >> "$GITHUB_ENV"
+          java -version
+
+      - name: Patch buildozer to skip rc build-tools
+        # buildozer picks the highest version listed by `sdkmanager
+        # --list`; Google currently lists build-tools;38.0.0rc2, which
+        # sdkmanager then refuses to install by name ("Failed to find
+        # package"). Prefer the newest STABLE build-tools instead.
+        run: |
+          python - <<'PY'
+          import buildozer.targets.android as ta
+          path = ta.__file__
+          src = open(path, encoding="utf-8").read()
+          old = "latest_v_build_tools = sorted(available_v_build_tools)[-1]"
+          new = ("stable_tools = [v for v in available_v_build_tools"
+                 " if \"rc\" not in str(v)]\n"
+                 "        latest_v_build_tools = sorted(stable_tools"
+                 " or available_v_build_tools)[-1]")
+          if old not in src:
+              raise SystemExit("buildozer patch anchor not found in " + path)
+          open(path, "w", encoding="utf-8").write(src.replace(old, new, 1))
+          print("patched", path)
+          PY
+
       - name: Set APK version from the release tag
         run: |
           VERSION="${{ steps.tag.outputs.tag }}"
