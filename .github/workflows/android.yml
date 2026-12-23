@@ -1,10 +1,22 @@
 name: Android APK
 
-# Builds the Android debug APK (Phase F) and attaches it to the release that
-# triggered this workflow. Runs after the main release workflow has published
-# the release, so the APK lands as an extra asset beside the desktop installers.
+# Builds the Android debug APK (Phase F) and attaches it to the release.
+#
+# NOTE on triggers: the release workflow creates the GitHub Release with
+# `gh` + GITHUB_TOKEN, and GitHub does NOT fire `release: published`
+# workflows for events caused by GITHUB_TOKEN. So release.yml dispatches
+# this workflow explicitly (workflow_dispatch IS allowed through
+# GITHUB_TOKEN) with the tag as input, after `gh release create`. The
+# `release: published` trigger remains for manually published releases.
+# The checkout uses the input tag so the APK is built from tagged sources.
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the APK to (e.g. v1.4.0)
+        required: true
+        type: string
   release:
     types: [published]
 
@@ -18,8 +30,20 @@ jobs:
     timeout-minutes: 150
 
     steps:
-      - name: Check out the repository
+      - name: Resolve the release tag
+        id: tag
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            # release event: ref_name is the tag itself
+            TAG="$GITHUB_REF_NAME"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the tagged sources
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -41,7 +65,8 @@ jobs:
 
       - name: Set APK version from the release tag
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${{ steps.tag.outputs.tag }}"
+          VERSION="${VERSION#v}"
           sed -i "s/^version = .*/version = ${VERSION}/" buildozer.spec
           grep '^version' buildozer.spec
 
@@ -51,4 +76,4 @@ jobs:
       - name: Upload APK to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" bin/*-debug.apk --clobber
+        run: gh release upload "${{ steps.tag.outputs.tag }}" bin/*-debug.apk --clobber

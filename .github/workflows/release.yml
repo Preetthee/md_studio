@@ -95,6 +95,10 @@ jobs:
           }
           $notes = "## What's changed`n`n$changelog"
           gh release create $tag $portable $setup --title "MD Studio $tag" --notes $notes
+          # GITHUB_TOKEN-created releases do NOT trigger `release: published`
+          # workflows, so dispatch the Android build explicitly (the workflow
+          # checks out this tag and uploads the APK to this release itself).
+          gh workflow run android.yml --ref "$tag" -f tag="$tag"
 
   # macOS builds run after the Windows job has created the release, then
   # attach their archives. Two runners: macos-latest is Apple Silicon,
