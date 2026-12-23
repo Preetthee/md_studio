@@ -10,6 +10,7 @@ backup_before_write setting is on — a one-time .bak copy is made before the
 first modification of each file.
 """
 
+import os
 import queue
 import shutil
 import threading
@@ -364,6 +365,74 @@ class BatchProcessor:
             return backup
         shutil.copy2(path, backup)
         return backup
+
+
+# --- restore-backup support (user-requested) ----------------------------------
+
+_BAK_SUFFIX = ".bak"
+
+
+def find_backups(directories) -> list:
+    """Locate ``X.bak`` siblings of media files in the given directories.
+
+    Returns [(original, backup)] pairs sorted case-insensitively by name,
+    de-duplicated across directories. Only backups whose original carries a
+    supported media extension are considered, so unrelated .bak files are
+    ignored. An unreadable directory contributes nothing rather than
+    raising; a missing original is *not* excluded — the restore path handles
+    recreating it.
+    """
+    from config import SUPPORTED_EXTENSIONS
+
+    pairs = []
+    seen = set()
+    for directory in directories:
+        directory = Path(directory)
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    try:
+                        if not entry.name.lower().endswith(_BAK_SUFFIX):
+                            continue
+                        if not entry.is_file():
+                            continue
+                        original = Path(entry.path[:-len(_BAK_SUFFIX)])
+                        if original.suffix.lower() not in SUPPORTED_EXTENSIONS:
+                            continue
+                        key = str(original).lower()
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        pairs.append((original, Path(entry.path)))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    pairs.sort(key=lambda pair: pair[0].name.lower())
+    return pairs
+
+
+def restore_backups(pairs) -> dict:
+    """Copy every .bak back over its original; never raises.
+
+    A missing original is recreated from the backup (counted as
+    ``recreated``). The backup file itself is left in place so the restore
+    can be repeated; the UI asks whether to delete it afterwards.
+    """
+    result = {"restored": 0, "recreated": 0, "failed": 0, "errors": []}
+    for original, backup in pairs:
+        missing = not original.exists()
+        try:
+            shutil.copy2(backup, original)
+        except OSError as error:
+            result["failed"] += 1
+            result["errors"].append(f"{original.name}: {error}")
+        else:
+            if missing:
+                result["recreated"] += 1
+            else:
+                result["restored"] += 1
+    return result
 
     def run(self) -> dict:
         """Process every file in the job. Returns a summary dict.

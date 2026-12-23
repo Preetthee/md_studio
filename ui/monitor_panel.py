@@ -12,6 +12,7 @@ progress is not claimed (ExifTool does not reliably report rewritten bytes).
 import queue
 import threading
 import time
+from tkinter import messagebox
 
 import customtkinter as ctk
 
@@ -25,6 +26,8 @@ from core.processor import (
     SKIPPED,
     BatchJob,
     BatchProcessor,
+    find_backups,
+    restore_backups,
 )
 from utils.settings import load_settings, save_settings
 
@@ -157,8 +160,19 @@ class MonitorPanel(ctk.CTkFrame):
         )
         self.backup_check.pack(side="left", padx=14)
 
+        # Undo path for the backup above: copies every X.bak sibling back
+        # over X in the loaded folder(s), asking before each step.
+        self.restore_button = ctk.CTkButton(
+            actions, text="Restore backups", width=120, height=32,
+            command=self._restore_backups,
+            fg_color=PALETTE["border"], hover_color=PALETTE["accent"],
+            text_color=PALETTE["text"],
+        )
+        self.restore_button.pack(side="left")
+
         # Config controls disabled while a job runs; stored for easy toggling.
-        self._config_widgets = [self.source_menu, self.backup_check] + [
+        self._config_widgets = [self.source_menu, self.backup_check,
+                                self.restore_button] + [
             c for c in dest_row.winfo_children() if isinstance(c, ctk.CTkCheckBox)
         ]
 
@@ -171,6 +185,63 @@ class MonitorPanel(ctk.CTkFrame):
     def sync_backup(self, value: bool):
         """Apply a backup change made on another page (no recursion)."""
         self.backup_var.set(bool(value))
+
+    # --- restore-backup (user-requested) -----------------------------------------
+
+    def _restore_backups(self):
+        """Copy every X.bak sibling back over X in the loaded folder(s).
+
+        Runs on the UI thread: restore copies whole files with copy2, but
+        the backups MD Studio creates sit beside the media files the user
+        selected, which is a bounded set. Both the restore and the optional
+        .bak cleanup are confirmed with dialogs.
+        """
+        files = list(self.files_provider() or [])
+        if not files:
+            self._log("Restore needs a loaded folder — open one in File "
+                      "Explorer first.")
+            return
+
+        directories = sorted({str(item.path.parent) for item in files})
+        pairs = find_backups(directories)
+        if not pairs:
+            self._log("No .bak backups found for the loaded folder's media "
+                      "files.")
+            return
+
+        missing = sum(1 for original, _ in pairs if not original.exists())
+        detail = (f"Restore {len(pairs)} backup file(s) over their "
+                  f"originals?")
+        if missing:
+            detail += f"\n{missing} original(s) are missing and will be recreated."
+        if not messagebox.askyesno("Restore backups", detail):
+            self._log("Restore cancelled.")
+            return
+
+        result = restore_backups(pairs)
+        for error in result["errors"]:
+            self._log(f"\u2717 {error}", color=PALETTE["red"])
+        summary = (f"Restored {result['restored']} file(s), recreated "
+                   f"{result['recreated']} missing, failed {result['failed']}.")
+        self._log(summary,
+                  color=PALETTE["green"] if result["failed"] == 0
+                  else PALETTE["yellow"])
+
+        if result["restored"] + result["recreated"] == 0:
+            return
+
+        # User's choice on cleanup: the backups stay by default so the
+        # restore can be repeated; deleting is offered once, here.
+        if messagebox.askyesno("Restore backups",
+                               "Delete the .bak files now?"):
+            deleted = 0
+            for _original, backup in pairs:
+                try:
+                    backup.unlink()
+                    deleted += 1
+                except OSError:
+                    pass
+            self._log(f"Deleted {deleted} of {len(pairs)} .bak file(s).")
 
     def _build_progress_card(self):
         card = ctk.CTkFrame(self, fg_color=PALETTE["card"], corner_radius=10)
