@@ -1,0 +1,289 @@
+# MD Studio — Session Handoff (2026-12-23)
+
+> **STATUS UPDATE (same day, later session):** §7 steps 1–5 are DONE.
+> - §7.1 accepted: user confirmed "filesystem said Dec 19; app copied faithfully".
+> - §7.2 done (`f243ec4`): FileCreateDate source — scanner captures
+>   `file_create_date` (st_birthtime else st_ctime), processor special-cases
+>   it, desktop dropdown + Android Source toggle + preview "File Created" row.
+> - §7.3 done (`5ad72fb`): restore-backup — `find_backups`/`restore_backups`
+>   in core/processor, "Restore backups" button on the Metadata Editor page
+>   (confirm dialog, counts, then a prompt asking whether to delete .bak files;
+>   user-chosen: prompt after restore, keep by default). NOTE: the restore
+>   helpers were first inserted mid-class and swallowed `run()` — fixed in the
+>   Phase G commit; verify `BatchProcessor.run` exists if touching this file.
+> - §7.4 done (`321d622`): `_data_dir` write-probes the exe dir and falls back
+>   to %LOCALAPPDATA%\MD Studio (installed Program Files build was silently
+>   running on defaults).
+> - §7.5 done (`860d8fa`): `core/engines/png_exif.py` (37-check smoke vs
+>   ExifTool incl. batch E2E, new temp suite
+>   `mds_png_engine_smoke.py`), wired into python_engine; all suites re-run
+>   green. Docs updated (`79dcba2`). **v1.4.0 tagged and pushed**; Release +
+>   Android workflows running — confirm the APK asset got published (a
+>   background watcher was left polling the GitHub API).
+> - **CI gap found and fixed (`332d585`):** releases created via
+>   `gh`+GITHUB_TOKEN never fire `release: published` workflow triggers, so
+>   android.yml had never run — no release ever carried an APK. release.yml
+>   now dispatches android.yml via workflow_dispatch with the tag as input;
+>   android.yml checks out the tag, versions the APK from it, and uploads
+>   the APK to the release itself. Backfill for v1.4.0 dispatched manually
+>   (ref=main, inputs.tag=v1.4.0). First backfill run failed on Ubuntu
+>   26.04 package renames (`libtinfo5`, `openjdk-17-jdk`); android.yml now
+>   falls back to metapackages / JDK 21 (`3e6bfb9`). Second backfill run then
+>   failed at `build-tools;38.0.0rc2` — buildozer picks the highest version
+>   sdkmanager lists and Google now lists an rc that won't install by name;
+>   CI patches buildozer to prefer stable build-tools and pins JAVA_HOME to
+>   the installed JDK (`8a3764b`), redispatched. Third run then died at
+>   "Aidl not found" because SDK **licences were never accepted** (every
+>   package install silently skipped). Fix `0312053`: buildozer.spec gains
+>   `android.accept_sdk_license = true`, CI pre-creates buildozer's SDK
+>   layout and runs `sdkmanager --licenses` up front, and JAVA_HOME now
+>   picks temurin 17/21 explicitly (runner default is Java 25). Fourth run
+>   got past SDK setup into the p4a build and failed in the libffi recipe:
+>   `configure.ac:215: possibly undefined macro: LT_SYS_SYMBOL_USCORE` —
+>   known Ubuntu issue, fixed by `libltdl-dev` (kivy/buildozer#1960); added
+>   in `bebc69e`. Fifth run reached p4a's pip stage and failed with
+>   "charset_normalizer ... android_24_arm64_v8a.whl is not a supported
+>   wheel on this platform" — fixed by p4a#3366 (merged 2026-08-24, after
+>   the v2026.05.09 tag); spec now pins `p4a.branch = master` +
+>   `p4a.commit = 5865575d81d53617784428ee29f57be2716311ea` (`d637b3b`),
+>   and android.yml restores buildozer.spec from the workflow branch since
+>   the app checkout is the tag (`981bb7e`). Run 51340500614 then failed
+>   at `git reset --hard <commit>` ("Could not parse object") because the
+>   merge landed on **develop** (p4a's default branch), not master —
+>   spec now pins `p4a.branch = develop` (`8e6f655`), redispatched;
+>   confirm the APK asset lands on v1.4.0.
+>   NOTE: android.yml has never succeeded end-to-end; if this run gets past
+>   the recipe builds, expect gradle/Kivy issues next and read the job log
+>   the same way (search for the first non-env error).
+> - Remaining: verify the backfilled APK lands on v1.4.0; user runs the app
+>   to review; optional cleanup of the A/B temp dir; stale `_exiftool_tmp`
+>   edge unfixed.
+
+Read this first, then continue the work. Everything below is verified state, not speculation.
+Where something says "user-reported", it came from Preetthee's own testing.
+
+## 1. Project snapshot
+
+- **What it is:** MD Studio — Windows/macOS/Android media-metadata manager (Python).
+  Fixes media timestamps from filesystem dates. Dual-engine: ExifTool default on
+  desktop; pure-Python engine (default on Android, zero new dependencies).
+- **Repo:** `C:\Users\Preetthee\Videos\md_studio`, remote
+  `https://github.com/Preetthee/md_studio.git`. HEAD `b836060` (pushed, tree clean).
+  Tag `v1.3.0` released with 4 assets.
+- **No hardcoded version string** in app — version lives in git tags only; CI
+  rewrites `buildozer.spec` version from the tag.
+- **Naming in docs/comments:** "Preetthee", never "owner".
+
+## 2. Completed phases (all committed & pushed)
+
+Phases 1–8, A, C1–C5, Phase B (pure-Python MP4/MOV), release automation,
+installer; macOS port (`9c35bd0`); Phase D1 JPEG (`80f64f9`); flashing-terminal
+fix (`5a3e9c9`); Phase D2 HEIC (`09098ea`); "owner"→"Preetthee" (`437424e`);
+v1.3.0 released; Phase E perf (`b0cac14`); Phase F Android (`dd6a236` +
+`b836060`): platform seam (`config.IS_ANDROID`, `core.engines.DEFAULT_ENGINE`,
+`create_engine(None)`), `main.py` dispatch, `androidui/flow.py` + `androidui/app.py`
+(Kivy core flow), `buildozer.spec` (p4a v2026.05.09, API 34/min 24, arm64-v8a),
+`.github/workflows/android.yml` (debug APK on published releases). All smoke
+suites green (desktop B-suite 46 checks; Android flow 23; stubbed-Kivy UI 9).
+
+## 3. ACTIVE WORK — Phase G: PNG engine (not started in code, probe phase DONE)
+
+Goal: pure-Python PNG date support in `core/engines/`, shipping as **v1.4.0**
+(the first Android APK rides along with that release — user-confirmed timing,
+no separate test release).
+
+### Empirical PNG oracle results (ExifTool 13.64, probes 1–7, all verified)
+
+Write routing matrix (what ExifTool writes per destination combination,
+on a plain Pillow-written PNG):
+
+| Written tags            | Result chunks                              |
+|-------------------------|--------------------------------------------|
+| CreateDate alone        | `tEXt` "create-date\0<ISO-8601 w/ offset>" (37 B) |
+| ModifyDate alone        | `tIME` (7 B)                                |
+| DateTimeOriginal alone  | `eXIf` only (112 B)                         |
+| Any pair incl. DTO      | `eXIf` gets ALL written EXIF-table tags + tEXt/tIME for the others |
+| Mod+Create (no DTO)     | tEXt + tIME, **no eXIf**                    |
+| All three               | tEXt + tIME + eXIf (176 B)                  |
+
+- Chunk placement: new chunks go **between IHDR and the first IDAT** (insertion
+  point = before first `$isDatChunk` IDAT/JDAT/JDAA or end chunk; `PNG.pm`
+  `%isDatChunk`/`%noLeapFrog`). Verified with ancillary chunks present
+  (pHYs/tEXt/PLTE): ExifTool inserts tEXt+tIME+eXIf right before IDAT, keeps
+  existing chunks, IDAT payload byte-identical.
+- Existing `eXIf`: patched **in place** (same position, same size 128 B when
+  it already carries 2 dates); tEXt/tIME inserted after it.
+- Existing `tIME`: updated **in place**, not duplicated (probe3 §3).
+- **Read priority when both present:** `tIME` beats `eXIf IFD0:ModifyDate`
+  (probe6 F1: `-G1` shows IFD0:ModifyDate=1999, PNG:ModifyDate=2015, flat/G3
+  reports 2015). Same for tEXt create-date vs eXIf CreateDate (probe5 E8/E9:
+  tEXt/tIME win over eXIf). eXIf-only values read normally (E8b).
+- tEXt `create-date` format: ISO-8601 **with** offset when written from
+  FileModifyDate (`2026-12-22T23:36:36+06:00`); literal no-offset writes read
+  back no-offset (`2020:05:06 07:08:09`); `Z` suffix preserved as-is.
+- `MediaCreateDate` on PNG: silently dropped, exit 0 — confirms
+  `core/capabilities.py` (Option A: skip it for PNG in the Python engine).
+- `eXIf` chunk with improper `Exif\0\0` prefix: ExifTool warns, strips 6 bytes,
+  read reports nothing; rewrite exits 1. Our engine can ignore this edge or
+  tolerate-strip like ExifTool.
+- PNG is big-endian ("MM") per `PNG.pm` `SetByteOrder('MM')`.
+- Literal `-CreateDate=2020:05:06 07:08:09` lands in eXIf (not tEXt).
+
+### Implementation plan (next agent's job)
+
+1. New `core/engines/png_exif.py` — follow `jpeg_exif.py` pattern; reuse
+   `core/engines/tiff_core.py` (payload-agnostic TIFF machinery) for the eXIf
+   chunk payload (strip/restore nothing — the PNG eXIf chunk payload is the raw
+   TIFF, no `Exif\0\0` prefix when we write it; tolerate-strip the prefix on
+   read if present). Mirror ExifTool's routing matrix above:
+   - DateTimeOriginal requested → write eXIf (patch in place if it exists and
+     has room; else insert before first IDAT; rebuild-if-needed policy per
+     jpeg_exif).
+   - ModifyDate requested → write/patch `tIME` (in place if present; insert
+     before first IDAT otherwise).
+   - CreateDate requested → write/patch `tEXt` keyword `create-date`
+     (ISO-8601 with local offset; replace existing chunk in place if present).
+   - MediaCreateDate → skip (capabilities already says unwritable).
+   - Patch-in-place when target chunks exist with room; never touch IDAT.
+2. Wire PNG into `core/engines/python_engine.py` (JPEG/HEIC/MP4 already there;
+   see its `execute_command` src handling for FileModifyDate/FileCreateDate).
+3. Extend D1/D2-style regression suites for PNG (temp dir, see §6). Re-run all.
+4. Commit phase; update MILESTONES.md + README; then cut **v1.4.0** with full
+   changelog release notes — `release.yml` builds desktop assets, `android.yml`
+   attaches the first debug APK automatically. Confirm APK asset published.
+
+## 4. USER-REPORTED ISSUES (this session — investigated, fixes NOT yet implemented)
+
+User message: *"i also need a restore backup. The image thing not working. Its
+showing the modify date instead of the creation date. Maybe the selection was
+wrong. Recheck. I was modifying the screenshot folder and they went to 19 dec
+which wasnt when the ss was taken."*
+
+### 4a. Restore-backup feature (requested, not built)
+
+App makes one-time `.bak` via `copy2` before first write (default on,
+user-disableable). There is **no restore path** in the UI. Build: scan the
+loaded folder for `*.bak` siblings of media files, restore `X.bak` → `X`
+(copy back, confirm dialog, report counts). Decide placement (Explorer or
+Metadata Editor page) and whether restore deletes the `.bak` afterwards —
+propose to user if unclear. Note: restore must also handle the case where
+`.bak` exists but original is missing.
+
+### 4b. Screenshot-folder investigation (done — findings below)
+
+Screenshots folder: `C:\Users\Preetthee\OneDrive\Pictures\Screenshots`
+(OneDrive-redirected; `%USERPROFILE%\Pictures` does NOT exist). 294 PNGs,
+20 `.bak` files (created Dec 21 10:32 AM, for `Screenshot (407)`–`(426)`).
+
+Verified facts:
+- Every processed screenshot has the ExifTool fingerprint: `tEXt create-date`
+  + `tIME` + `eXIf`(176 B) between IHDR and IDAT.
+- **Embedded dates match filesystem times exactly** on all 20 processed files
+  (checked emb-vs-st_ctime and emb-vs-st_mtime, 0 mismatches >120 s). The
+  December screenshots `(504)`–`(527)` also carry matching dates (tEXt/tIME/
+  eXIf) but have **no `.bak`** — who wrote them is unexplained (see 4d).
+- Newest screenshot `Screenshot 2026-12-22 223921.png` has NO embedded dates
+  (unprocessed; only IHDR/sRGB/gAMA/pHYs/IDAT/IEND).
+- So: MD Studio faithfully copied what the filesystem said. If dates show
+  Dec 19 when the user believes the screenshot was taken another day, the
+  filesystem times already said Dec 19 before MD Studio ran (OneDrive sync or
+  a copy can rewrite times). **Recheck with the user which specific files they
+  mean** before concluding anything else.
+
+### 4c. "Modify date instead of creation date" — the actionable gap
+
+The Metadata Editor source dropdown (`ui/monitor_panel.py` line ~95-98) offers
+`values=[FILE_MODIFY_SOURCE, *TIMESTAMP_FIELDS]` — i.e. **"FileModifyDate
+(filesystem)" plus embedded tags only. There is NO "FileCreateDate
+(filesystem)" option.** The Python engine already supports it
+(`python_engine.py` lines 361–369 handle `src == "FileCreateDate"` via
+st_birthtime/st_ctime), and ExifTool accepts `-Tag<FileCreateDate` natively.
+**Fix: add a FileCreateDate (filesystem) source option** to the dropdown
+(and make sure `core/processor.py` `_SOURCE_TAG_NAMES`/`build_plan` treat it
+like FILE_MODIFY_SOURCE — currently only FILE_MODIFY_SOURCE is special-cased;
+a raw "FileCreateDate" source would fall into the embedded-tag branch and
+look it up in `timestamps`, which is wrong for a filesystem source). Consider
+making the review/comparison use the chosen source. Also consider adding the
+same choice to `androidui/flow.py` (currently hardcodes FILE_MODIFY_SOURCE).
+
+### 4d. Unexplained: who wrote dates into `(504)`–`(527)` without `.bak`
+
+Possibilities: a run with backup toggled off (dev log shows "Backup before
+write set to True" toggles on Dec 21–22), a run from the dist exe
+(`dist\MD Studio\MD Studio.exe`, built Dec 21 11:58 AM, its log
+`dist\MD Studio\logs\metastudio.log` is 0 bytes), or the installed app.
+Installed app is `C:\Program Files\MD Studio` (installed Dec 22 10:27 PM,
+exe Dec 22 12:19 AM) — **it has NO settings.json and NO logs** in its dir:
+frozen-Windows DATA_DIR = exe dir = Program Files, which likely fails to
+write without elevation. Check `utils/settings.py` / `utils/logger.py` for
+silent failure; the installed app may be running on defaults every launch.
+This is worth fixing (fall back to `%LOCALAPPDATA%\MD Studio` when the exe
+dir isn't writable) — flag it to the user.
+
+## 5. Environment facts
+
+- Runtime: `.venv\Scripts\python.exe` (Python 3.15.2, customtkinter 6.0.0,
+  Pillow 13.0.0). System ExifTool 13.64 on PATH at
+  `C:\Users\Preetthee\AppData\Local\Programs\ExifTool\exiftool.EXE`. Full
+  ExifTool Perl source available under
+  `C:\Users\Preetthee\AppData\Local\Programs\ExifTool\exiftool_files\lib` —
+  it is the oracle for tag policy (`Image/ExifTool/PNG.pm`, `WritePNG.pl`).
+- Timezone +06:00. ExifTool `-j` returns a JSON **list**; with `-G3` groups
+  collapse to `Main:` and some values are strings — probe scripts must index
+  `[0]` and check types.
+- Kivy has no cp315 wheels — cannot install locally; Android UI validated by
+  stubbed-Kivy import smoke + CI APK build only.
+- GitHub API: token via `"protocol=https\nhost=github.com\n\n" | git credential fill`;
+  no `gh` CLI; PowerShell `Invoke-RestMethod` works.
+- Pure-Python engine covers MP4/MOV/M4V/JPEG/HEIC (Pillow 13 cannot read HEIC —
+  engine parses it natively). MP4 dates: seconds since 1904, naive local;
+  both engines produce byte-identical QuickTime atoms.
+- A/B gate on real files PASSED (12.7 GB MP4 + android.heic identical). A/B
+  copies ~25 GB in
+  `C:\Users\Preetthee\AppData\Local\Temp\mds_ab_tmp_j71ff7fd` (deletable after
+  optional Google Photos test; `android_py.heic` there is a reused smoke fixture).
+- Known minor edge (unfixed): a killed ExifTool run leaves stale
+  `_exiftool_tmp` → next run fails "Temporary file already exists".
+- ExifTool recursion-guard quirk affects only tiny synthetic files with bare
+  `Exif\0\0` prefix.
+- Android APK: arm64-v8a only (armeabi-v7a deferred); debug-signed; sideload,
+  not Play Store. Storage via MANAGE_EXTERNAL_STORAGE.
+- User-side pending (optional): visual confirm of terminal-flash fix on
+  installed exe; M4-mini arm64 zip verification; Google Photos upload of A/B
+  copies; **recheck which screenshots the user means** (§4b).
+
+## 6. Where things live
+
+- Smoke/probe suites (temp dir, NOT in repo):
+  `C:\Users\Preetthee\AppData\Local\Temp\opencode\` —
+  `md_studio_b/c/c3/c5/d1/d2/android/android_ui_smoke.py`,
+  `mds_png_probe.py` … `mds_png_probe7.py` (probe2 has the fixed
+  `png_chunk` ctype.encode(); probes 3–7 contain the routing-matrix,
+  conflict-priority and tIME-update experiments summarized in §3).
+- Key repo files: `core/processor.py` (plans/batch, `_READ_CHUNK=25`),
+  `core/capabilities.py` (PNG/JPEG/HEIC drop MediaCreateDate — confirmed),
+  `core/metadata.py` (PREFERRED_GROUPS=("EXIF","QuickTime","XMP"),
+  TIMESTAMP_FIELDS), `core/engines/*` (base/exiftool/python/jpeg_exif/
+  heic_exif/tiff_core), `ui/monitor_panel.py` (source dropdown),
+  `ui/metadata_panel.py` (preview; shows File Modified + embedded fields),
+  `core/scanner.py` (FileInfo, st_mtime only — no st_ctime captured yet;
+  adding file_create_date here would be needed for a FileCreateDate source),
+  `androidui/flow.py`/`app.py`, `buildozer.spec`, `.github/workflows/
+  release.yml` + `android.yml`, `MILESTONES.md`, `README.md`.
+- Logs: dev runs → repo `logs/metastudio.log` + `logs/history.json`;
+  installed exe → `C:\Program Files\MD Studio` (writes currently failing, §4d);
+  dist exe → `dist\MD Studio\logs`.
+
+## 7. Suggested order for the next session
+
+1. Ask the user to clarify §4b (which screenshots showed Dec 19 vs expected)
+   — or accept the finding "filesystem times said Dec 19; app copied faithfully"
+   and move on.
+2. Implement §4c: FileCreateDate (filesystem) source option (scanner must
+   capture st_ctime; processor + both engines + UI dropdown + Android flow).
+3. Implement §4a: restore-backup feature.
+4. Fix §4d DATA_DIR fallback for frozen Windows installs.
+5. Finish Phase G (§3): png_exif engine → wire-in → suites → commit →
+   cut v1.4.0 (full changelog) → verify Android APK asset published.
+6. Commit each phase to git; user reviews by running the app; pushes at the
+   assistant's discretion.
