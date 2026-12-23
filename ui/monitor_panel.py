@@ -20,6 +20,7 @@ from core.metadata import TIMESTAMP_FIELDS
 from core.processor import (
     COMPLETED,
     FAILED,
+    FILE_CREATE_SOURCE,
     FILE_MODIFY_SOURCE,
     SKIPPED,
     BatchJob,
@@ -95,7 +96,7 @@ class MonitorPanel(ctk.CTkFrame):
         self.source_menu = ctk.CTkOptionMenu(
             source_row,
             variable=self.source_var,
-            values=[FILE_MODIFY_SOURCE, *TIMESTAMP_FIELDS],
+            values=[FILE_MODIFY_SOURCE, FILE_CREATE_SOURCE, *TIMESTAMP_FIELDS],
             width=280,
             fg_color=PALETTE["border"],
             button_color=PALETTE["border"],

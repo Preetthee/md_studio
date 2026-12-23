@@ -34,7 +34,12 @@ from androidui import flow
 from config import IS_ANDROID, PALETTE
 from core.engines import ENGINE_LABELS, create_engine
 from core.metadata import TIMESTAMP_FIELDS
-from core.processor import FILE_MODIFY_SOURCE, BatchJob, BatchProcessor
+from core.processor import (
+    FILE_CREATE_SOURCE,
+    FILE_MODIFY_SOURCE,
+    BatchJob,
+    BatchProcessor,
+)
 from utils.settings import load_settings
 from utils import logger as app_logger
 
@@ -332,6 +337,14 @@ class FilesScreen(Screen):
                                           background_down="", size_hint_y=None)
         self.recursive_btn.bind(state=lambda *_: self._toggle_recursive())
         toggles.add_widget(self.recursive_btn)
+        # Source toggle: filesystem modify date (off, the historical
+        # behaviour) vs filesystem create date (on). The job captures the
+        # choice at start, so mid-batch flips only affect the next batch.
+        self.source_btn = ToggleButton(text="Source: Modify date",
+                                       background_normal="",
+                                       background_down="", size_hint_y=None)
+        self.source_btn.bind(state=lambda *_: self._update_source_label())
+        toggles.add_widget(self.source_btn)
         self.backup_btn = ToggleButton(text="Backup: on", state="down",
                                        background_normal="",
                                        background_down="", size_hint_y=None)
@@ -389,6 +402,16 @@ class FilesScreen(Screen):
         if self.path is not None:
             self.load(self.path)
 
+    def _source_tag(self) -> str:
+        """The source the next batch copies from, per the source toggle."""
+        return (FILE_CREATE_SOURCE if self.source_btn.state == "down"
+                else FILE_MODIFY_SOURCE)
+
+    def _update_source_label(self, *_):
+        self.source_btn.text = ("Source: Create date"
+                                if self.source_btn.state == "down"
+                                else "Source: Modify date")
+
     # --- folder loading (worker thread -> clock) ------------------------------
 
     def load(self, path):
@@ -443,7 +466,7 @@ class FilesScreen(Screen):
             return
 
         job = BatchJob(files=selected_files,
-                       source_tag=FILE_MODIFY_SOURCE,
+                       source_tag=self._source_tag(),
                        destinations=list(TIMESTAMP_FIELDS))
         events: "queue.Queue" = queue.Queue()
         self._processor = BatchProcessor(

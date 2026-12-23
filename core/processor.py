@@ -30,8 +30,16 @@ SKIPPED = "skipped"
 # embedded tag. ExifTool accepts "-FileModifyDate<Tag" natively.
 FILE_MODIFY_SOURCE = "FileModifyDate (filesystem)"
 
+# Same idea for the file creation time (st_birthtime/st_ctime). ExifTool
+# accepts "-Tag<FileCreateDate" natively; the Python engine resolves it
+# the same way (see python_engine._apply_to_file).
+FILE_CREATE_SOURCE = "FileCreateDate (filesystem)"
+
 # Maps UI source labels to the bare exiftool tag names they imply.
-_SOURCE_TAG_NAMES = {FILE_MODIFY_SOURCE: "FileModifyDate"}
+_SOURCE_TAG_NAMES = {
+    FILE_MODIFY_SOURCE: "FileModifyDate",
+    FILE_CREATE_SOURCE: "FileCreateDate",
+}
 
 
 def _exiftool_tag(source_tag: str) -> str:
@@ -122,17 +130,29 @@ def build_exiftool_args(source_tag: str, destinations, path) -> list[str]:
     return args
 
 
+# Filesystem-style sources resolve their value from the file's stat data
+# rather than from embedded tags (build_plan).
+_FILESYSTEM_SOURCES = (FILE_MODIFY_SOURCE, FILE_CREATE_SOURCE)
+
+
+def _filesystem_source_value(file_info, source_tag: str) -> str:
+    """Format the filesystem timestamp a source label denotes."""
+    if source_tag == FILE_CREATE_SOURCE:
+        return file_info.file_create_date.strftime(_EXIFTOOL_DATE_FORMAT)
+    return file_info.file_modify_date.strftime(_EXIFTOOL_DATE_FORMAT)
+
+
 def build_plan(file_info, timestamps: dict, source_tag: str, destinations) -> FilePlan:
     """Compute old -> new values for each destination without writing.
 
     `timestamps` is the normalized embedded-field dict from
-    core.metadata.get_timestamp_fields. `source_tag` is either
-    FILE_MODIFY_SOURCE (filesystem timestamp) or an embedded field name.
+    core.metadata.get_timestamp_fields. `source_tag` is a filesystem
+    source (FILE_MODIFY_SOURCE / FILE_CREATE_SOURCE) or an embedded
+    field name.
     """
-    if source_tag == FILE_MODIFY_SOURCE:
-        source_value: "str | None" = file_info.file_modify_date.strftime(
-            _EXIFTOOL_DATE_FORMAT
-        )
+    if source_tag in _FILESYSTEM_SOURCES:
+        source_value: "str | None" = _filesystem_source_value(file_info,
+                                                       source_tag)
     else:
         source_value = timestamps.get(source_tag)
 

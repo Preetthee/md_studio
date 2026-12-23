@@ -22,16 +22,28 @@ from config import SUPPORTED_EXTENSIONS, kind_for_extension
 class FileInfo:
     """Basic facts about a media file, gathered from the filesystem.
 
-    `file_modify_date` is a filesystem timestamp, not an embedded metadata
-    tag; keep that distinction in mind when comparing.
+    `file_modify_date` and `file_create_date` are filesystem timestamps,
+    not embedded metadata tags; keep that distinction in mind when
+    comparing. `file_create_date` is st_birthtime where the platform
+    provides it (macOS) and st_ctime elsewhere (Windows/Linux), matching
+    what the engines resolve for a FileCreateDate source.
     """
 
     path: Path
     name: str
     size_bytes: int
     file_modify_date: datetime
+    file_create_date: datetime
     extension: str
     kind: str  # "image", "video", or "other"
+
+
+def _creation_time(stat) -> datetime:
+    """Filesystem creation time: st_birthtime when present, else st_ctime."""
+    created = getattr(stat, "st_birthtime", None)
+    if created is None:
+        created = stat.st_ctime
+    return datetime.fromtimestamp(created)
 
 
 def filter_media_files(paths) -> list[Path]:
@@ -51,6 +63,7 @@ def get_file_information(path) -> "FileInfo | None":
         name=path.name,
         size_bytes=stat.st_size,
         file_modify_date=datetime.fromtimestamp(stat.st_mtime),
+        file_create_date=_creation_time(stat),
         extension=path.suffix.lower(),
         kind=kind_for_extension(path.suffix),
     )
@@ -68,6 +81,7 @@ def _make_file_info(name: str, full_path: str, suffix: str, stat) -> "FileInfo |
             name=name,
             size_bytes=stat.st_size,
             file_modify_date=datetime.fromtimestamp(stat.st_mtime),
+            file_create_date=_creation_time(stat),
             extension=suffix,
             kind=kind_for_extension(suffix),
         )

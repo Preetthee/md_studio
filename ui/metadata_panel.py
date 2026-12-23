@@ -65,6 +65,7 @@ class MetadataPanel(ctk.CTkFrame):
         self._add_row(card, "file_name", "File name", row_pady)
         self._add_row(card, "file_size", "File size", row_pady)
         self._add_row(card, "file_modified", "File Modified", row_pady)
+        self._add_row(card, "file_created", "File Created", row_pady)
 
         self._add_group_label(card, "EMBEDDED METADATA", group_pady)
         for field in EMBEDDED_ORDER:
@@ -119,6 +120,9 @@ class MetadataPanel(ctk.CTkFrame):
         self._set_value("file_size", format_size(file_info.size_bytes))
         self._set_value(
             "file_modified", file_info.file_modify_date.strftime("%Y-%m-%d %H:%M:%S")
+        )
+        self._set_value(
+            "file_created", file_info.file_create_date.strftime("%Y-%m-%d %H:%M:%S")
         )
 
         for field in EMBEDDED_ORDER:
