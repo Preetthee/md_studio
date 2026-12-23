@@ -53,8 +53,9 @@ remembered between launches):
 - **Metadata preview** — docked beside the Explorer list: filesystem
   timestamps next to embedded timestamps, with mismatches highlighted in
   yellow.
-- **Metadata Editor** — pick a source timestamp and one or more destination
-  tags, then batch-process the loaded folder with live progress,
+- **Metadata Editor** — pick a source timestamp (the filesystem modify or
+  create time, or any embedded tag) and one or more destination tags, then
+  batch-process the loaded folder with live progress,
   completed/failed/skipped counters, pause/resume and cancel (only at file
   boundaries), and a colour-coded activity log.
 - **Verification** — every successful write is re-read and compared; a file
@@ -65,6 +66,9 @@ remembered between launches):
 - **Backup before write** — a one-time `.bak` copy is made beside each file
   before its first modification; existing backups are never overwritten.
   Disable in Settings if disk space is tight.
+- **Restore backups** — a button on the Metadata Editor page copies every
+  `.bak` sibling back over its original (recreating missing originals),
+  reports counts, and asks whether to delete the backups afterwards.
 - **Themes & shortcuts** — dark/light themes, Ctrl+1..5 page switching,
   Ctrl+R update check.
 
@@ -131,8 +135,10 @@ powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
 
 Produces `dist\MD Studio\MD Studio.exe` (one-folder build). Bundled resources
 (`assets/`, `tools/`) ship alongside the executable; user data
-(`settings.json`, `logs/`) is written next to the `.exe`. The script uses the
-project venv when present and falls back to `python` on PATH otherwise.
+(`settings.json`, `logs/`) is written next to the `.exe` (falling back to
+`%LOCALAPPDATA%\MD Studio` when that directory is not writable, e.g. an
+install under Program Files). The script uses the project venv when present
+and falls back to `python` on PATH otherwise.
 
 For the installer build, compile the Inno Setup script after the executable
 build (Inno Setup 6 required):
@@ -196,18 +202,20 @@ MD Studio is dual-engine by design:
   every supported format today.
 - **Python (built-in) engine** — zero new dependencies and no executable
   needed at all. Reads and writes MP4 / MOV / M4V natively via a hand-rolled
-  ISO-BMFF box walker, JPEG via a hand-rolled marker/TIFF parser, and HEIC
-  via a hand-rolled ISO-BMFF/HEIF container parser over the same Exif-TIFF
-  machinery: timestamps are patched in place, so a 12 GB clip is fixed in
-  milliseconds and the media payload is never rewritten. MKV/WebM support is
-  planned next.
+  ISO-BMFF box walker, JPEG via a hand-rolled marker/TIFF parser, HEIC via a
+  hand-rolled ISO-BMFF/HEIF container parser, and PNG via chunk-level
+  tIME/tEXt/eXIf writes over the same Exif-TIFF machinery: timestamps are
+  patched in place, so a 12 GB clip is fixed in milliseconds and the media
+  payload is never rewritten. MKV/WebM support is planned next.
 
 The engine is selectable in **Settings**; the UI and core processing depend
 only on the `core/engines` interface, never on a concrete engine.
 
 ## Settings
 
-Stored in `settings.json` next to the app:
+Stored in `settings.json` next to the app. On Windows, a frozen build whose
+executable directory is not writable (e.g. an install under Program Files)
+falls back to `%LOCALAPPDATA%\MD Studio`, so settings and logs always persist.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -228,8 +236,8 @@ APK on the phone.
 - Folder selection is an in-app navigator over your shared storage — no
   file-picker dialog needed.
 - The **built-in Python engine** is the default on Android (it covers
-  MP4/MOV/M4V, JPEG and HEIC with zero external dependencies); ExifTool and
-  Perl do not ship inside an APK.
+  MP4/MOV/M4V, JPEG, HEIC and PNG with zero external dependencies);
+  ExifTool and Perl do not ship inside an APK.
 - Backup-before-write, verification, and history all behave exactly as on
   desktop — the same `core/` logic powers both UIs.
 

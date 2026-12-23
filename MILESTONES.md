@@ -316,6 +316,60 @@ Kivy route, built-in engine as the Android default.
   the real UI is validated by the CI APK build). Desktop regression: launch
   smoke + B suite (46) green after the shared-code changes.
 
+## Phase G — PNG support in the built-in engine (implemented 2026-12-23, ships as v1.4.0)
+
+Pure-Python PNG date support, verified against the ExifTool 13.64 oracle
+through seven probe rounds before any code was written.
+
+- **New `core/engines/png_exif.py`** — mirrors ExifTool's PNG write
+  routing (PNG.pm/WritePNG.pl, probes 1–7): `ModifyDate` → `tIME` chunk,
+  `CreateDate` → `tEXt` keyword `create-date` (ISO-8601 with the local
+  offset), `DateTimeOriginal` → `eXIf` chunk carrying the raw TIFF
+  (payload-agnostic machinery reused from `tiff_core`). Existing target
+  chunks are replaced in place — an eXIf chunk with room is patched
+  byte-for-byte at the same size, like ExifTool — and missing chunks are
+  inserted before the first IDAT/JDAT/JDAA. IDAT payloads are copied
+  untouched, so the picture bytes never change.
+- **Read priority matches ExifTool:** `tIME` beats the eXIf IFD0
+  ModifyDate; the `tEXt` create-date beats the eXIf CreateDate; the last
+  chunk wins among duplicates; an `Exif\0\0` prefix on an existing eXIf is
+  tolerated and stripped (as ExifTool does).
+- **Wire-in:** `python_engine` routes `.png` through it; `capabilities.py`
+  already drops MediaCreateDate for PNG (ExifTool silently drops it too —
+  confirmed by probe), and the engine rejects it honestly.
+- **Verified:** a 37-check smoke suite against the ExifTool CLI — per-tag
+  routing, chunk placement, IDAT byte-identity, Pillow decode, rewrite
+  without duplication, in-place eXIf patching, read priority, honest
+  errors, and a BatchProcessor end-to-end run with backups. Full desktop
+  regression (B/C/C3/C5/D1/D2) and Android smokes re-run green.
+
+### Preetthee-reported fixes from the same session (all in v1.4.0)
+
+- **FileCreateDate (filesystem) source option** — the Metadata Editor
+  dropdown and the Android app can now copy from the file *creation* time,
+  not just the modify time. `core.scanner.FileInfo` captures
+  `file_create_date` (st_birthtime where the platform provides it, else
+  st_ctime); `core.processor` special-cases the new source label so it
+  resolves from the filesystem, never from embedded tags; both engines
+  already accepted `-Tag<FileCreateDate`. The metadata preview shows
+  **File Created** beside File Modified.
+- **Restore-backup action** — `core.processor.find_backups` /
+  `restore_backups` locate `X.bak` siblings of media files (ignoring
+  unrelated `.bak` files) and copy them back over their originals,
+  recreating missing originals. The Metadata Editor page gains a
+  **Restore backups** button: confirm dialog, count report, then one
+  prompt asking whether to delete the `.bak` files (kept by default so
+  restores stay repeatable).
+- **DATA_DIR fallback for installed Windows builds** — an exe under
+  Program Files cannot write `settings.json`/`logs/` without elevation,
+  so the installed app silently ran on defaults every launch.
+  `config._data_dir` now write-probes the exe directory and falls back to
+  `%LOCALAPPDATA%\MD Studio` when it is not writable.
+- **Screenshot investigation outcome** — all processed screenshots matched
+  their filesystem times exactly; the "wrong" December dates came from the
+  filesystem itself (OneDrive sync/copy rewrites times) before MD Studio
+  ran. Accepted as faithful behaviour, no code change.
+
 ## Phase C — UX and performance overhaul (Preetthee feedback 2026-12-20)
 
 Phase C implementation notes (C1–C3, implemented and verified):
