@@ -55,8 +55,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             zip unzip git autoconf libtool pkg-config ccache \
-            zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 \
-            cmake libffi-dev libssl-dev openjdk-17-jdk
+            zlib1g-dev cmake libffi-dev libssl-dev
+          # ncurses dev libs: pinned names disappear on newer Ubuntu
+          # releases (e.g. libtinfo5 on 26.04); fall back to the
+          # versionless metapackages.
+          sudo apt-get install -y --no-install-recommends \
+            libncurses5-dev libncursesw5-dev libtinfo5 \
+            || sudo apt-get install -y --no-install-recommends \
+               libncurses-dev libtinfo-dev
+          # JDK 17 is what p4a targets; newer runners may only have 21+.
+          sudo apt-get install -y --no-install-recommends openjdk-17-jdk \
+            || sudo apt-get install -y --no-install-recommends openjdk-21-jdk
 
       - name: Install buildozer
         run: |
