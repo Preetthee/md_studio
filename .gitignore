@@ -20,3 +20,6 @@ dist/
 
 # Backup copies made beside media files by batch runs
 *.bak
+
+# Rust port build output
+rust_app/target/

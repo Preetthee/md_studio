@@ -1,0 +1,53 @@
+//! Persistent settings — twin of utils/settings.py.
+
+use serde::{Deserialize, Serialize};
+
+use crate::config;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Settings {
+    pub metadata_engine: String,
+    pub backup_before_write: bool,
+    pub recursive_scan: bool,
+    /// "dark" or "light" — same appearance setting as utils/settings.py.
+    #[serde(default = "default_appearance")]
+    pub appearance: String,
+}
+
+fn default_appearance() -> String {
+    "dark".to_string()
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            metadata_engine: "exiftool".to_string(),
+            backup_before_write: true,
+            recursive_scan: false,
+            appearance: "dark".to_string(),
+        }
+    }
+}
+
+pub fn settings_path() -> std::path::PathBuf {
+    config::data_dir().join("settings.json")
+}
+
+pub fn load_settings() -> (Settings, std::path::PathBuf) {
+    let path = settings_path();
+    let settings = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
+        .unwrap_or_default();
+    (settings, path)
+}
+
+pub fn save_settings(settings: &Settings) {
+    let path = settings_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(settings) {
+        let _ = std::fs::write(path, text);
+    }
+}
