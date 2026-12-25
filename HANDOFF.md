@@ -1,5 +1,34 @@
 # MD Studio — Session Handoff (2026-12-23)
 
+> **STATUS UPDATE (2026-12-26): Rust gpui port v1.5.0 RELEASED** (`1c5cb8e`,
+> tag `v1.5.0`, GitHub release v1.5.0).
+> - **Feature parity with the Python desktop app reached:** restore-backups
+>   flow (Monitor "Undo a batch" card -> confirm modal -> copy -> one-time
+>   ".bak delete?" question, kept by default); Python-compatible backup naming
+>   (writes `name.ext.bak`, detects legacy `name.bak`, so both apps restore
+>   each other's backups); batch confirm-modal source picker with all six
+>   sources (2 filesystem + 4 embedded); light/dark theme switch in Settings
+>   (palettes mirrored from `config.py`, persisted); dashboard quick actions.
+> - **Port bugs found and fixed while verifying:** gpui `rgb()` drops the alpha
+>   byte (modal overlays rendered opaque) — use `rgba()`; `find_backups`
+>   legacy-name probe joined against CWD instead of the scanned directory;
+>   gpui-pre-windows compiles shaders with fxc.exe (Windows SDK) only when
+>   debug assertions are off in release — `[profile.release]
+>   debug-assertions = true` keeps release builds SDK-free via the runtime
+>   D3DCompile path.
+> - **Verification:** headless `--scan-cli` / `--restore-cli` hooks in
+>   `rust_app/src/main.rs`; GUI smoke via PrintWindow screenshots (restore
+>   modal, bak-delete question, confirm-modal source pills, light theme,
+>   v1.5.0 title bar, release-exe dashboard).
+> - **Release assets:** CI produced the Python setup + portable zips for
+>   v1.5.0; `md_studio_rs-1.5.0-windows-x64.exe` (39,007,757 bytes) uploaded
+>   as the Rust port binary; release body extended with a Rust-port section.
+> - **Known gaps:** grid/thumbnail view (list view only). Android UI overhaul
+>   still pending.
+> - **Direction recorded:** the Rust port is the desktop app going forward;
+>   the Python repo stays the source of truth for `core/` and the Android
+>   app until an Android rewrite lands.
+
 > **STATUS UPDATE (same day, later session):** §7 steps 1–5 are DONE.
 > - §7.1 accepted: user confirmed "filesystem said Dec 19; app copied faithfully".
 > - §7.2 done (`f243ec4`): FileCreateDate source — scanner captures
