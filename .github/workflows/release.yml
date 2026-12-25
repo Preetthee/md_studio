@@ -20,6 +20,10 @@ on:
 
 permissions:
   contents: write
+  # The Windows job dispatches android.yml after publishing; dispatching
+  # through the API needs `actions: write` on the default GITHUB_TOKEN,
+  # otherwise the step dies with 403 "Resource not accessible by integration".
+  actions: write
 
 jobs:
   windows-build:
@@ -94,7 +98,14 @@ jobs:
             $changelog = (git log --no-merges --pretty=format:"- %s (%h)" "$prev..$tag") -join "`n"
           }
           $notes = "## What's changed`n`n$changelog"
-          gh release create $tag $portable $setup --title "MD Studio $tag" --notes $notes
+          # Idempotent: re-pushing a tag re-runs this job against an existing
+          # release, so create only when missing and always (clobber-)upload
+          # the Windows artifacts.
+          $existing = gh release view $tag 2>$null
+          if ([string]::IsNullOrWhiteSpace("$existing")) {
+            gh release create $tag --title "MD Studio $tag" --notes $notes
+          }
+          gh release upload $tag $portable $setup --clobber
           # GITHUB_TOKEN-created releases do NOT trigger `release: published`
           # workflows, so dispatch the Android build explicitly (the workflow
           # checks out this tag and uploads the APK to this release itself).
