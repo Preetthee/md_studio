@@ -20,9 +20,17 @@
 >   `rust_app/src/main.rs`; GUI smoke via PrintWindow screenshots (restore
 >   modal, bak-delete question, confirm-modal source pills, light theme,
 >   v1.5.0 title bar, release-exe dashboard).
-> - **Release assets:** CI produced the Python setup + portable zips for
->   v1.5.0; `md_studio_rs-1.5.0-windows-x64.exe` (39,007,757 bytes) uploaded
->   as the Rust port binary; release body extended with a Rust-port section.
+> - **CI fix (`46642ba`):** Release runs #8/#9 (both v1.5.0 tag pushes)
+>   failed at "Create GitHub release": the android.yml dispatch needs
+>   `actions: write` on GITHUB_TOKEN (403 Resource not accessible), and
+>   `gh release create` 422s when a tag is re-pushed onto an existing
+>   release. Fixed with `permissions: actions: write` plus an idempotent
+>   create/upload (`gh release view` guard, `--clobber`). Tag moved to the
+>   fix; Release run #10 green, Android dispatch succeeded.
+> - **Release assets (final):** Python setup + portable zip, macOS arm64 +
+>   intel zips, Android APK (31,705,594 bytes) and
+>   `md_studio_rs-1.5.0-windows-x64.exe` (39,007,757 bytes); release body
+>   extended with a Rust-port section.
 > - **Known gaps:** grid/thumbnail view (list view only). Android UI overhaul
 >   still pending.
 > - **Direction recorded:** the Rust port is the desktop app going forward;
