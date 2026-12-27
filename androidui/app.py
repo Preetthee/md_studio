@@ -30,6 +30,7 @@ from kivy.clock import Clock
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
+from kivy.uix.gridlayout import GridLayout
 from kivy.uix.image import AsyncImage
 from kivy.uix.label import Label
 from kivy.uix.progressbar import ProgressBar
@@ -367,10 +368,11 @@ class FolderPickerScreen(Screen):
         quick = flow.quick_access(self.current)
         if quick:
             self.body.add_widget(muted_label("QUICK ACCESS", size=11))
-            grid = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(8))
+            grid = GridLayout(cols=2, size_hint_y=None, spacing=dp(6),
+                              row_force_default=True, row_default_height=dp(44))
+            grid.bind(minimum_height=grid.setter("height"))
             for name, path in quick:
-                grid.add_widget(flat_button(name, "card", size_hint_x=None,
-                                            width=dp(130),
+                grid.add_widget(flat_button(name, "card",
                                             on_release=lambda *_, p=path:
                                             self.navigate(p)))
             self.body.add_widget(grid)
@@ -728,13 +730,6 @@ class FilesScreen(Screen):
             )
 
     # --- selection shortcuts ---------------------------------------------------
-
-    def _set_selection(self, predicate):
-        for row in self.rows:
-            row.selected = predicate(row)
-        for _row, widget in self.widgets:
-            widget.refresh_selection()
-        self._update_fix_label()
 
     def _select_all(self, *_):
         visible = {id(row) for row in self._visible_rows()}
