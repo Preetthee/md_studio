@@ -264,6 +264,11 @@ automatically on every published release; it also accepts a `ref` input so
 you can dispatch it with `ref=main` to build newer sources while still
 attaching the APK to a release tag.
 
+All CI APKs are signed with the repo's stable `mdstudio-debug.keystore`, so
+installing a newer APK over an older one upgrades in place. APKs built
+before this keystore existed carry a different signature — uninstall the
+old app once before installing one of these.
+
 ## Project layout
 
 ```

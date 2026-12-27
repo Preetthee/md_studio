@@ -556,12 +556,13 @@ class FilesScreen(Screen):
                             ("Matched", "matched"), ("No dates", "nodate")):
             button = ToggleButton(text=label, group="mds_filter",
                                   font_size=11)
-            button.bind(mode=mode)
+            # Plain attribute (not a Kivy property): bind() would register
+            # an observer that never fires; _filter_mode reads it directly.
+            button.mode = mode
             style_toggle(button)
             button.bind(state=lambda *_: self._apply_filter())
             chips.add_widget(button)
             self.filter_buttons.append(button)
-        self.filter_buttons[0].state = "down"
         root.add_widget(chips)
 
         selects = BoxLayout(size_hint_y=None, height=dp(36), spacing=dp(6),
@@ -638,6 +639,9 @@ class FilesScreen(Screen):
         self.recursive_btn.state = "down" if self.recursive else "normal"
         backup_on = settings.get("backup_before_write", True)
         self.backup_btn.state = "down" if backup_on else "normal"
+        # Set the default filter LAST: flipping it fires _apply_filter,
+        # which needs the list box and footer buttons built above.
+        self.filter_buttons[0].state = "down"
 
     # --- navigation ---------------------------------------------------------
 

@@ -9,6 +9,15 @@
 # The version line is rewritten by .github/workflows/android.yml from the
 # release tag before each build; the value here only matters for local
 # smoke builds.
+#
+# Signing: CI signs debug APKs with the repo's stable mdstudio-debug.keystore
+# (via the P4A_DEBUG_* environment variables, set in android.yml) so every
+# APK shares one signature and Android upgrades install cleanly. For local
+# builds, export the same variables before running buildozer:
+#   P4A_DEBUG_KEYSTORE=<path to mdstudio-debug.keystore>
+#   P4A_DEBUG_KEYSTORE_PASSWD=mdstudio
+#   P4A_DEBUG_KEYALIAS=mdstudio
+#   P4A_DEBUG_KEYALIAS_PASSWD=mdstudio
 
 [app]
 # (str) Title of the application

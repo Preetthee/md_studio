@@ -126,15 +126,17 @@ jobs:
           print("patched", path)
           PY
 
-      - name: Use the CI buildozer.spec from the workflow branch
+      - name: Use the CI buildozer.spec and keystore from the workflow branch
         # The app sources are checked out at the release tag, but CI
         # infrastructure (buildozer.spec pins, e.g. p4a.branch/commit)
         # lives on the branch the workflow was dispatched from. Restore
-        # the spec from that commit so tag builds get current CI pins;
-        # the version rewrite below still applies to it.
+        # the spec — and the stable debug keystore that keeps APK
+        # signatures consistent across releases — from that commit so tag
+        # builds get current CI pins; the version rewrite below still
+        # applies to the spec.
         run: |
           git fetch --depth 1 origin "$GITHUB_SHA"
-          git checkout "$GITHUB_SHA" -- buildozer.spec
+          git checkout "$GITHUB_SHA" -- buildozer.spec mdstudio-debug.keystore
 
       - name: Set APK version from the release tag
         run: |
@@ -165,6 +167,16 @@ jobs:
           yes | "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" --licenses
 
       - name: Build debug APK
+        # Sign every debug APK with the repo's stable keystore instead of
+        # the fresh per-runner ~/.android/debug.keystore. Without this the
+        # certificate changes between builds and Android refuses upgrades
+        # ("App not installed as package conflicts with an existing
+        # package") — see p4a's P4A_DEBUG_* environment variables.
+        env:
+          P4A_DEBUG_KEYSTORE: ${{ github.workspace }}/mdstudio-debug.keystore
+          P4A_DEBUG_KEYSTORE_PASSWD: mdstudio
+          P4A_DEBUG_KEYALIAS: mdstudio
+          P4A_DEBUG_KEYALIAS_PASSWD: mdstudio
         run: buildozer -v android debug
 
       - name: Upload APK to the release

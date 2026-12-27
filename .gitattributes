@@ -1,3 +1,7 @@
 # Shell scripts must stay LF so bash on macOS/CI runners can execute them
 # regardless of the checkout platform's core.autocrlf setting.
 *.sh text eol=lf
+
+# The debug signing keystore is binary (PKCS12); CRLF translation would
+# corrupt it and break keytool/gradle signing on CI.
+*.keystore binary

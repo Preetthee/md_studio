@@ -1,5 +1,24 @@
 # MD Studio — Session Handoff (2026-12-23)
 
+> **STATUS UPDATE (2026-12-27, later): Android crash fix + stable signing.**
+> - **User report 1 — crash after the loading screen:** `FilesScreen.
+>   __init__` set the default filter chip's state mid-construction, firing
+>   `_apply_filter` before `list_box`/`fix_btn` existed (AttributeError in
+>   `build()`). Fixed: filter state is set last, after all widgets. Also
+>   `button.bind(mode=...)` never set the attribute (Kivy observers don't
+>   fire on plain attributes) — now a direct assignment.
+> - **User report 2 — "App not installed as package conflicts with an
+>   existing package":** each CI run generated a fresh `~/.android/
+>   debug.keystore`, so APK signatures differed between releases. Fix:
+>   committed `mdstudio-debug.keystore` (alias/password `mdstudio`, 10000
+>   days, PKCS12; `*.keystore binary` added to `.gitattributes`), restored
+>   from the workflow branch in android.yml alongside buildozer.spec, and
+>   exported as `P4A_DEBUG_KEYSTORE`/`P4A_DEBUG_KEYSTORE_PASSWD`/
+>   `P4A_DEBUG_KEYALIAS`/`P4A_DEBUG_KEYALIAS_PASSWD` for the buildozer step.
+>   buildozer.spec + README document the local-build equivalent.
+> - **User-side:** uninstall the old MD Studio APK once (signature change);
+>   every later APK then upgrades in place.
+
 > **STATUS UPDATE (2026-12-27): Android UI overhaul shipped for feedback.**
 > - **`androidui/app.py` rewritten (Material-style layout):** card rows with
 >   media tiles (thumbnails for Kivy-decodable images when the folder is
