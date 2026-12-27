@@ -1,6 +1,36 @@
 # MD Studio — Session Handoff (2026-12-23)
 
-> **STATUS UPDATE (2026-12-27, latest): N3 — Android history viewer
+> **STATUS UPDATE (2026-12-27, latest): N4 — v1.6.0 RELEASED.**
+> - Tag `v1.6.0` at `e0bab1f`; release
+>   https://github.com/Preetthee/md_studio/releases/tag/v1.6.0.
+>   Rust crate bumped 1.5.0 → 1.6.0, rebuilt locally (`--scan-cli` smoke
+>   passed) and attached as `md_studio_rs-1.6.0-windows-x64.exe`
+>   (40,312,786 bytes).
+> - Release body now has the Android section (UI overhaul, Sentry,
+>   stable signing key + one-time uninstall note) and a Rust desktop port
+>   section.
+> - Release CI run `52138720853` green (Windows + macOS arm64 + intel).
+>   First run failed macOS only: `scripts/build_mac.sh` stamped the `.app`
+>   at the wrong path (PyInstaller emits `dist/MD Studio/` onedir +
+>   sibling `dist/MD Studio.app`). Fixed in `e0bab1f` to stamp
+>   `dist/MD Studio/version.txt` (and the .app Resources when present),
+>   tag force-moved; verified portable + both macOS zips contain
+>   `MD Studio/version.txt` = `1.6.0`.
+> - Android CI run `52138890562`: attempt 1 failed on a transient Maven
+>   Central HTTP 429 during Gradle dependency resolution; attempt 2 (no
+>   code changes) succeeded. APK
+>   `mdstudio-1.6.0-arm64-v8a-debug.apk` (32,574,717 bytes, sha256
+>   `18511E1C4CE02715636D2B7203D24D76BBA6F909734582E5B5937CC23A694B2D`)
+>   verified: HistoryScreen + history_job_display + ScrollView in
+>   `private.tar` pyc files, `sentry_sdk` in `libpybundle.so`, DSN +
+>   `utils/telemetry.pyc` in `private.tar`, `INTERNET` permission,
+>   versionName `1.6.0`, v2 + v3 signers match the committed keystore
+>   cert (SHA-256 `4e34b531…f96007`).
+> - All six assets attached (Windows setup/portable, macOS arm64/intel,
+>   Rust exe, APK). N1/N2/N3 on-device acceptance checks remain
+>   user-side; install the v1.6.0 APK.
+
+> **STATUS UPDATE (2026-12-27, earlier): N3 — Android history viewer
 > implemented.**
 > - `HistoryScreen` in `androidui/app.py`, reachable from the folder
 >   picker header ("History" button) and Settings → HISTORY → "Open

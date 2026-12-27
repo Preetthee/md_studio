@@ -118,16 +118,48 @@ History page:
 - [ ] Restore-backup jobs appear with their counts (on-device).
 - [ ] Clear empties the list and persists (on-device; covered by smoke).
 
-### N4 — Cut v1.6.0
+### N4 — Cut v1.6.0 — RELEASED
 
 Release the Android overhaul + any N2/N3 wins under their own version, so
 the APK and desktop assets stop riding on v1.5.0.
 
-- [ ] `Cargo.toml` + `buildozer.spec` versions handled by the existing tag
+- [x] `Cargo.toml` + `buildozer.spec` versions handled by the existing tag
       flow; release body documents the Android UI overhaul and signing-key
       change (uninstall-once note).
-- [ ] All CI jobs green; assets: Windows setup + portable, macOS arm64 +
+- [x] All CI jobs green; assets: Windows setup + portable, macOS arm64 +
       intel, Rust exe, Android APK.
+- **Shipped (tag `v1.6.0` at `e0bab1f`, release
+  https://github.com/Preetthee/md_studio/releases/tag/v1.6.0):**
+  - Rust crate bumped 1.5.0 → 1.6.0 (`env!("CARGO_PKG_VERSION")`; built
+    locally, `--scan-cli` smoke passed) and attached as
+    `md_studio_rs-1.6.0-windows-x64.exe` (40,312,786 bytes).
+  - Release body: commit changelog + Android section (UI overhaul,
+    Sentry, stable signing key + one-time uninstall note) + Rust desktop
+    port section.
+  - Release CI run `52138720853`: success (windows-build + both
+    macos-build jobs). First run `52136805226` failed macOS because
+    `scripts/build_mac.sh` stamped the wrong path; fixed in `e0bab1f`
+    (stamps `dist/MD Studio/version.txt`, zipped by release.yml) and tag
+    moved.
+  - Android CI run `52138890562`: first attempt failed on a transient
+    Maven Central `429 Too Many Requests` during Gradle dependency
+    resolution; rerun (attempt 2) succeeded. APK asset
+    `mdstudio-1.6.0-arm64-v8a-debug.apk` (32,574,717 bytes, sha256
+    `18511E1C4CE02715636D2B7203D24D76BBA6F909734582E5B5937CC23A694B2D`)
+    verified: HistoryScreen/history_job_display/ScrollView in
+    `androidui/*.pyc`, `sentry_sdk` in `libpybundle.so`, DSN +
+    `utils/telemetry.pyc` in `assets/private.tar`, `INTERNET` permission,
+    manifest versionName `1.6.0`, v2 + v3 signers match the committed
+    keystore (cert SHA-256 `4e34b531…f96007`).
+  - Windows portable + macOS arm64/intel zips verified to contain
+    `MD Studio/version.txt` = `1.6.0` (Sentry release stamping works).
+  - Assets: `MD-Studio-Setup-1.6.0.exe` (18,191,108),
+    `MD-Studio-v1.6.0-windows-portable.zip` (23,420,732),
+    `MD-Studio-v1.6.0-macos-arm64.zip` (19,769,503),
+    `MD-Studio-v1.6.0-macos-intel.zip` (21,175,530),
+    `md_studio_rs-1.6.0-windows-x64.exe` (40,312,786),
+    `mdstudio-1.6.0-arm64-v8a-debug.apk` (32,574,717).
+  - On-device checks (N1/N2/N3 acceptance lists) remain user-side.
 
 ### N5 — Optional, decide after N4
 
