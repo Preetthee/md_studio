@@ -10,14 +10,17 @@
 # release tag before each build; the value here only matters for local
 # smoke builds.
 #
-# Signing: CI signs debug APKs with the repo's stable mdstudio-debug.keystore
-# (via the P4A_DEBUG_* environment variables, set in android.yml) so every
-# APK shares one signature and Android upgrades install cleanly. For local
-# builds, export the same variables before running buildozer:
-#   P4A_DEBUG_KEYSTORE=<path to mdstudio-debug.keystore>
-#   P4A_DEBUG_KEYSTORE_PASSWD=mdstudio
-#   P4A_DEBUG_KEYALIAS=mdstudio
-#   P4A_DEBUG_KEYALIAS_PASSWD=mdstudio
+# Signing: p4a's Gradle template only wires signing for release builds, so
+# debug APKs come out signed with the runner's auto-generated
+# ~/.android/debug.keystore. CI (.github/workflows/android.yml) strips that
+# signature (apksigner would otherwise append a second signer) and re-signs
+# with the repo's stable mdstudio-debug.keystore, so every APK shares one
+# signature and Android upgrades install cleanly. For local builds,
+# re-sign afterwards with the SDK's apksigner (this appends the stable key
+# as an extra signer; upgrades still work since it is present):
+#   apksigner sign --ks mdstudio-debug.keystore --ks-pass pass:mdstudio \
+#     --ks-key-alias mdstudio --key-pass pass:mdstudio \
+#     --out bin/<apk> bin/<apk>
 
 [app]
 # (str) Title of the application

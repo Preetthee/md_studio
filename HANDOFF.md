@@ -12,10 +12,24 @@
 >   debug.keystore`, so APK signatures differed between releases. Fix:
 >   committed `mdstudio-debug.keystore` (alias/password `mdstudio`, 10000
 >   days, PKCS12; `*.keystore binary` added to `.gitattributes`), restored
->   from the workflow branch in android.yml alongside buildozer.spec, and
->   exported as `P4A_DEBUG_KEYSTORE`/`P4A_DEBUG_KEYSTORE_PASSWD`/
->   `P4A_DEBUG_KEYALIAS`/`P4A_DEBUG_KEYALIAS_PASSWD` for the buildozer step.
->   buildozer.spec + README document the local-build equivalent.
+>   from the workflow branch in android.yml alongside buildozer.spec.
+> - **Signing verification follow-up (2026-12-27):** the first feedback APK
+>   (run 52075379484) was parsed at the APK Signing Block level and found
+>   signed with a freshly generated "CN=Android Debug" certificate, NOT the
+>   committed keystore — p4a's Gradle template only wires `P4A_RELEASE_*`
+>   signing for release builds; the `P4A_DEBUG_*` env vars are not read by
+>   p4a at all (0 hits in its source). Fix: android.yml now strips the
+>   existing APK Signing Block (apksigner would append a second signer
+>   rather than replace it; block layout verified empirically:
+>   `[u64 size = total-8][pairs][u64 size copy][magic 16]` immediately
+>   before the central directory — removal is byte surgery plus an EOCD
+>   central-directory offset fix, checked with zipfile integrity) and
+>   re-signs with apksigner (from the SDK build-tools p4a installs) against
+>   mdstudio-debug.keystore; `apksigner verify --print-certs` output goes
+>   into the CI log. Validated end-to-end locally against the CI-built
+>   feedback APK: strip → sign → verify yields exactly one signer,
+>   `CN=MD Studio Debug`, SHA-256 `4e34b531...f96007` (the keystore's
+>   fingerprint). buildozer.spec documents the local-build equivalent.
 > - **User-side:** uninstall the old MD Studio APK once (signature change);
 >   every later APK then upgrades in place.
 
