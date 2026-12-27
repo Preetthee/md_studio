@@ -220,6 +220,53 @@ def thumb_path(file_info) -> "str | None":
     return None
 
 
+# --- history display ------------------------------------------------------------
+
+
+def history_job_display(job: dict) -> dict:
+    """Display strings for one stored processing-history job card.
+
+    Mirrors the desktop History page (ui/history_panel.py): title with the
+    finish time and state, "source -> destinations" (just the source for
+    restore jobs, which have no destinations), counts plus elapsed seconds,
+    and up to five file names ("(+N more)" beyond that). Tolerates partial
+    or malformed records in older/newer history files.
+    """
+    counts = job.get("counts")
+    if not isinstance(counts, dict):
+        counts = {}
+    raw_destinations = job.get("destinations")
+    if not isinstance(raw_destinations, list):
+        raw_destinations = []
+    destinations = [str(item) for item in raw_destinations if str(item)]
+    source = str(job.get("source_tag", "?"))
+    route = (f"{source} \u2192 {', '.join(destinations)}"
+             if destinations else source)
+    cancelled = bool(job.get("cancelled"))
+    state = "Cancelled" if cancelled else "Finished"
+    totals = (
+        f"{counts.get('completed', 0)} completed \u00b7 "
+        f"{counts.get('failed', 0)} failed \u00b7 "
+        f"{counts.get('skipped', 0)} skipped \u00b7 "
+        f"{job.get('elapsed', 0)}s"
+    )
+    raw_files = job.get("files")
+    if not isinstance(raw_files, list):
+        raw_files = []
+    names = [str(name) for name in raw_files[:5]]
+    files = ", ".join(names)
+    if len(raw_files) > 5:
+        files += f" (+{len(raw_files) - 5} more)"
+    return {
+        "title": f"{job.get('finished', '?')}  \u2014  {state}",
+        "state": state,
+        "cancelled": cancelled,
+        "route": route,
+        "totals": totals,
+        "files": files,
+    }
+
+
 def backup_directories(path, recursive=False) -> list:
     """Directories to search for .bak siblings, for the restore flow.
 

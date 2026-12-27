@@ -1,6 +1,30 @@
 # MD Studio — Session Handoff (2026-12-23)
 
-> **STATUS UPDATE (2026-12-27, latest): Sentry crash reporting + Android
+> **STATUS UPDATE (2026-12-27, latest): N3 — Android history viewer
+> implemented.**
+> - `HistoryScreen` in `androidui/app.py`, reachable from the folder
+>   picker header ("History" button) and Settings → HISTORY → "Open
+>   history". Lists stored jobs newest first via
+>   `utils.logger.get_processing_history`: title `finished — state`,
+>   `source → destinations` (source only for restore jobs), counts +
+>   elapsed, up to five file names (`(+N more)`); Refresh and Clear
+>   (confirmation popup → `clear_history()`, persists `[]`); empty-state
+>   message; reloads in `on_enter` so a batch finished just before shows
+>   immediately. `app.history_return` keeps Back / hardware Back
+>   returning to the opener (picker or settings) without disturbing
+>   Settings' own `return_screen`. `on_android_back` and `goto` updated.
+> - `androidui/flow.history_job_display(job)` is the pure formatting
+>   helper (tolerates malformed/partial records).
+> - Verified: py_compile + pyflakes clean; flow/logger logic checks
+>   (batch, restore, malformed; temp-store record → newest-first → clear
+>   roundtrip); stubbed-Kivy smoke
+>   `%TEMP%\opencode\md_studio_android_history_smoke.py` (20 checks:
+>   construction, empty state, batch/restore cards, Clear popup
+>   cancel/confirm, persistence, screen registration, picker/settings/
+>   history navigation + hardware Back). On-device acceptance pending
+>   the next APK build.
+
+> **STATUS UPDATE (2026-12-27, earlier): Sentry crash reporting + Android
 > startup crash (missing `ScrollView` import) fixed.**
 > - **Sentry project** `md-studio-android` (org `md-studio-bi`, platform
 >   python), DSN baked into `config.SENTRY_DSN` as a public client key

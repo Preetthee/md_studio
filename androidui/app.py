@@ -311,6 +311,9 @@ class FolderPickerScreen(Screen):
         header.add_widget(Label(text=config.APP_NAME, font_size=20,
                                 color=col("accent"), halign="left",
                                 valign="middle"))
+        header.add_widget(flat_button("History", "card", font_size=12,
+                                      on_release=self._open_history,
+                                      size_hint_x=None, width=dp(76)))
         gear = flat_button("⚙", "card", on_release=self._open_settings,
                            size_hint_x=None, width=dp(44))
         header.add_widget(gear)
@@ -349,6 +352,9 @@ class FolderPickerScreen(Screen):
 
     def _open_settings(self, *_):
         self.app.goto("settings")
+
+    def _open_history(self, *_):
+        self.app.goto("history")
 
     def navigate(self, path):
         self.current = path
@@ -1086,6 +1092,14 @@ class SettingsScreen(Screen):
             size=11)
         body.add_widget(engine_note)
 
+        body.add_widget(self._section("HISTORY"))
+        body.add_widget(muted_label(
+            "Review finished timestamp batches and backup restores stored "
+            "on this device.", size=12))
+        body.add_widget(flat_button("Open history", "card", font_size=13,
+                                    on_release=self._open_history,
+                                    size_hint_y=None, height=dp(44)))
+
         body.add_widget(self._section("ABOUT"))
         body.add_widget(muted_label(
             f"{config.APP_NAME} fixes the dates Google Photos shows by "
@@ -1106,6 +1120,9 @@ class SettingsScreen(Screen):
     def _back(self, *_):
         self.app.goto(self.app.return_screen)
 
+    def _open_history(self, *_):
+        self.app.goto("history")
+
     def _toggle_theme(self):
         # The button text names the theme it will switch TO ("Light" when
         # currently dark, "Dark" when currently light), so read the target
@@ -1125,6 +1142,128 @@ class SettingsScreen(Screen):
         self.app.rebuild_ui()
 
 
+class HistoryScreen(Screen):
+    """Review finished batch and restore jobs (desktop History page parity).
+
+    Reads the same persistent history store the app records to
+    (utils.logger: logs/history.json), newest first. Reachable from the
+    folder picker's header and from Settings; the list reloads every time
+    the screen becomes current so a just-finished batch shows immediately.
+    Clear asks for confirmation, then empties the store on disk.
+    """
+
+    def __init__(self, app):
+        super().__init__(name="history")
+        self.app = app
+
+        root = BoxLayout(orientation="vertical")
+        paint(root, "bg")
+
+        header = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8),
+                           padding=(dp(10), 0))
+        header.add_widget(flat_button("←", "card", on_release=self._back,
+                                      size_hint_x=None, width=dp(44)))
+        header.add_widget(Label(text="History", font_size=18, color=col("text"),
+                                halign="left", valign="middle"))
+        root.add_widget(header)
+
+        toolbar = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8),
+                            padding=(dp(10), 0))
+        self.count_label = muted_label(size=12)
+        toolbar.add_widget(self.count_label)
+        toolbar.add_widget(flat_button("Refresh", "card", font_size=12,
+                                       on_release=lambda *_: self.refresh(),
+                                       size_hint_x=None, width=dp(84)))
+        self.clear_btn = flat_button("Clear", "card", font_size=12,
+                                     text_color="red",
+                                     on_release=self._confirm_clear,
+                                     size_hint_x=None, width=dp(72))
+        toolbar.add_widget(self.clear_btn)
+        root.add_widget(toolbar)
+
+        scroll = ScrollView()
+        self.list_box = BoxLayout(orientation="vertical", size_hint_y=None,
+                                  spacing=dp(8), padding=(dp(10), dp(4)))
+        self.list_box.bind(minimum_height=self.list_box.setter("height"))
+        scroll.add_widget(self.list_box)
+        root.add_widget(scroll)
+
+        self.add_widget(root)
+        self.refresh()
+
+    def on_enter(self):
+        """Reload whenever the screen becomes current (returns from files)."""
+        self.refresh()
+
+    def _back(self, *_):
+        self.app.sm.current = self.app.history_return
+
+    def refresh(self):
+        """Rebuild the job list from the persistent history store."""
+        jobs = app_logger.get_processing_history()
+        self.count_label.text = f"{len(jobs)} job(s) recorded"
+        self.clear_btn.disabled = not jobs
+        self.list_box.clear_widgets()
+        if not jobs:
+            self.list_box.add_widget(muted_label(
+                "No processing jobs recorded yet. Run a batch or restore "
+                "backups to build history.", size=12))
+            return
+        for job in jobs:
+            self.list_box.add_widget(self._job_card(job))
+
+    def _job_card(self, job):
+        display = flow.history_job_display(job)
+        lines = [
+            (display["title"], "yellow" if display["cancelled"] else "text",
+             13),
+            (display["route"], "text_muted", 12),
+            (display["totals"], "text_muted", 12),
+        ]
+        if display["files"]:
+            lines.append((display["files"], "text_muted", 11))
+
+        card = BoxLayout(orientation="vertical", size_hint_y=None,
+                         spacing=dp(2), padding=(dp(10), dp(8)))
+        card.bind(minimum_height=card.setter("height"))
+        for text, color_key, size in lines:
+            if color_key == "text_muted":
+                label = muted_label(text, size=size)
+            else:
+                label = label_line(text, color_key=color_key, size=size)
+            label.size_hint_y = None
+            label.height = dp(22)
+            card.add_widget(label)
+        paint(card, "card", border=True)
+        return card
+
+    def _confirm_clear(self, *_):
+        if not app_logger.get_processing_history():
+            return
+        content = BoxLayout(orientation="vertical", spacing=dp(12),
+                            padding=(dp(14), dp(12)))
+        paint(content, "card")
+        content.add_widget(label_line("Clear all recorded jobs?", size=15))
+        content.add_widget(label_line(
+            "Stored job records on this device are removed. Media files "
+            "and backups are not touched.",
+            color_key="text_muted", size=13))
+        buttons = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+        popup = make_popup("Clear history", content, size_hint=(0.92, 0.46))
+        buttons.add_widget(flat_button("Cancel", "sidebar",
+                                       on_release=lambda *_: popup.dismiss()))
+        buttons.add_widget(flat_button("Clear all", "accent",
+                                       text_color="on_accent",
+                                       on_release=lambda *_: (popup.dismiss(),
+                                                              self._clear())))
+        content.add_widget(buttons)
+        popup.open()
+
+    def _clear(self):
+        app_logger.clear_history()
+        self.refresh()
+
+
 # --- application ------------------------------------------------------------------
 
 
@@ -1134,6 +1273,7 @@ class MDStudioApp(App):
     def build(self):
         self._load_settings_and_engine()
         self.return_screen = "picker"
+        self.history_return = "picker"
 
         manager = ScreenManager()
         self._populate_screens(manager)
@@ -1159,6 +1299,7 @@ class MDStudioApp(App):
         manager.add_widget(FolderPickerScreen(self))
         manager.add_widget(FilesScreen(self))
         manager.add_widget(SettingsScreen(self))
+        manager.add_widget(HistoryScreen(self))
 
     def rebuild_ui(self):
         """Rebuild every screen after a theme or engine change.
@@ -1178,9 +1319,11 @@ class MDStudioApp(App):
                 files.load(files.path)
 
     def goto(self, name: str):
-        """Switch screens, remembering where Settings should return to."""
+        """Switch screens, remembering where Settings/History return to."""
         if name == "settings":
             self.return_screen = self.sm.current
+        elif name == "history" and self.sm.current != "history":
+            self.history_return = self.sm.current
         self.sm.current = name
 
     def open_folder(self, path):
@@ -1193,9 +1336,14 @@ class MDStudioApp(App):
         self.sm.get_screen("files").load(path)
 
     def on_android_back(self):
-        """Hardware/gesture Back: Files/Settings → picker, then let the app exit."""
+        """Hardware/gesture Back: Files/Settings → picker, History → origin."""
         if self.sm.current in ("files", "settings"):
             self.sm.current = "picker"
+            return True
+        if self.sm.current == "history":
+            target = self.history_return
+            self.sm.current = (
+                target if target in ("picker", "files", "settings") else "picker")
             return True
         return False
 

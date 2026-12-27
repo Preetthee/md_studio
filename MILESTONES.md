@@ -35,6 +35,7 @@
 | A2 — Android UI overhaul | Preetthee feedback 2026-12-26 | `androidui/*`, `utils/settings.py`, `.github/workflows/android.yml` | **Implemented — awaiting device feedback** |
 | N2 — Rust grid view + thumbnails | Preetthee plan 2026-12-27 | `rust_app/*` | **Implemented — awaiting on-device acceptance** |
 | S1 — Sentry crash reporting | Preetthee request 2026-12-27 | `utils/telemetry.py`, `config.py`, `main.py`, `androidui/app.py`, `ui/main_window.py`, `buildozer.spec`, `requirements.txt` | **Implemented — verified by test error** |
+| N3 — Android history viewer | Preetthee plan 2026-12-27 | `androidui/app.py`, `androidui/flow.py` | **Implemented — awaiting on-device acceptance** |
 
 ## Next milestones (planned 2026-12-27, Preetthee-approved ordering)
 
@@ -86,17 +87,36 @@ grid + Pillow thumbnails since C3. Closed the gap in `rust_app/`:
 (Implementation done; the four acceptance checks are user-side confirmations
 on their machine.)
 
-### N3 — Android: history viewer
+### N3 — Android: history viewer — IMPLEMENTED
 
 `utils.logger.record_result` already logs every batch and restore on the
-phone; there is no viewer. Add one, mirroring the desktop History page.
+phone; there was no viewer. Added `HistoryScreen`, mirroring the desktop
+History page:
 
-- History screen reachable from the picker or settings; lists jobs newest
-  first (state, source → destinations, counts, elapsed, file names) via
-  `get_processing_history`; Refresh + Clear controls.
-- [ ] Completed batch appears in the list immediately after finishing.
-- [ ] Restore-backup jobs appear with their counts.
-- [ ] Clear empties the list and persists.
+- Reachable from the folder picker header ("History") and Settings
+  → HISTORY → "Open history"; Back / hardware Back returns to whichever
+  screen opened it (`app.history_return`), leaving Settings' own
+  `return_screen` untouched.
+- `androidui/flow.history_job_display(job)` is the pure formatting helper:
+  title `finished — Finished|Cancelled`, `source → destinations` (source
+  only for restore jobs, which have no destinations), counts + elapsed
+  seconds, first five file names (`(+N more)` beyond five). Malformed or
+  partial records are tolerated.
+- Lists jobs newest first via `utils.logger.get_processing_history`;
+  reloads in `on_enter` so a just-finished batch appears immediately;
+  Refresh re-reads the store; Clear asks for confirmation, then
+  `clear_history()` (writes `[]` to `logs/history.json`) and disables
+  itself on an empty list. Empty-state message when nothing is recorded.
+- Verified: `py_compile` + `pyflakes` clean; logic checks for batch,
+  restore and malformed records plus a temp-store record → newest-first →
+  clear roundtrip; stubbed-Kivy smoke (20 checks) exercising screen
+  construction, empty state, batch/restore cards, Clear popup
+  cancel/confirm, persistence, screen registration, and picker/settings/
+  history navigation + hardware Back.
+- [ ] Completed batch appears in the list immediately after finishing
+      (on-device).
+- [ ] Restore-backup jobs appear with their counts (on-device).
+- [ ] Clear empties the list and persists (on-device; covered by smoke).
 
 ### N4 — Cut v1.6.0
 
