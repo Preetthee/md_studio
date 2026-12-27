@@ -55,8 +55,9 @@ orientation = portrait
 # (str) Launcher icon (read from the repo at build time)
 icon.filename = assets/icons/logo.png
 
-# (list) Application requirements: Kivy is the UI toolkit for the APK.
-requirements = python3,kivy
+# (list) Application requirements: Kivy is the UI toolkit for the APK;
+# sentry-sdk reports crashes/errors to Sentry (see utils/telemetry.py).
+requirements = python3,kivy,sentry-sdk
 
 # (str) Presplash
 # (none yet)
@@ -80,8 +81,9 @@ android.archs = arm64-v8a
 
 # (list) Permissions. MANAGE_EXTERNAL_STORAGE ("All files access") is
 # requested at runtime by androidui/app.py; the legacy storage permissions
-# cover Android 10 and below.
-android.permissions = WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE,MANAGE_EXTERNAL_STORAGE
+# cover Android 10 and below. INTERNET lets the bundled Sentry SDK send
+# crash reports.
+android.permissions = WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE,MANAGE_EXTERNAL_STORAGE,INTERNET
 
 # (bool) Allow the app data to be included in Android backups
 android.allow_backup = true

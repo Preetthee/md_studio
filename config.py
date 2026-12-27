@@ -27,6 +27,16 @@ APP_NAME = "MD Studio"
 # no ExifTool/Perl binary to lean on inside an APK).
 IS_ANDROID = "ANDROID_ARGUMENT" in os.environ
 
+# --- Error reporting (Sentry) ------------------------------------------------
+# A Sentry DSN is a public client key (not a secret): it only says where the
+# SDK sends crash reports. It is baked in so the Android APK can report
+# crashes without any environment setup; SENTRY_DSN overrides it (an empty
+# value disables telemetry). See utils/telemetry.py for the setup.
+SENTRY_DSN = os.environ.get(
+    "SENTRY_DSN",
+    "https://76592c3b05b3bcd22065dd928768adfc@o4512673035714560.ingest.us.sentry.io/4512673208729600",
+)
+
 
 def _project_root() -> Path:
     return Path(__file__).resolve().parent

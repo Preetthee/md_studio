@@ -35,6 +35,7 @@ from kivy.uix.image import AsyncImage
 from kivy.uix.label import Label
 from kivy.uix.progressbar import ProgressBar
 from kivy.uix.screenmanager import Screen, ScreenManager
+from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.togglebutton import ToggleButton
 from kivy.utils import get_color_from_hex
@@ -1202,6 +1203,14 @@ class MDStudioApp(App):
 def run_android():
     """Entry point called from main() inside the APK."""
     from utils.logger import setup_logging
+    from utils.telemetry import flush, init_telemetry
 
     setup_logging()
-    MDStudioApp().run()
+    init_telemetry("android")
+    try:
+        MDStudioApp().run()
+    except BaseException:
+        # Make sure a fatal startup/run exception reaches Sentry before the
+        # interpreter (and with it the process on Android) goes away.
+        flush(timeout=3.0)
+        raise

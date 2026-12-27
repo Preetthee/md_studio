@@ -17,9 +17,11 @@ def main():
         return
 
     from utils.logger import setup_logging
+    from utils.telemetry import init_telemetry
     from ui.main_window import MainWindow
 
     setup_logging()
+    init_telemetry("desktop")
     app = MainWindow()
     app.mainloop()
 

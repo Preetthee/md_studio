@@ -29,7 +29,7 @@ from ui.metadata_panel import MetadataPanel
 from ui.monitor_panel import MonitorPanel
 from ui.settings_panel import SettingsPanel
 from ui.sidebar import Sidebar
-from utils import logger
+from utils import logger, telemetry
 from utils.icons import bind_tk, clear_icon_cache, load_icon, unbind_tk
 from utils.settings import load_settings, save_settings
 
@@ -404,6 +404,7 @@ class MainWindow(ctk.CTk):
             exc_value,
             "".join(traceback.format_exception(exc_type, exc_value, exc_tb)),
         )
+        telemetry.capture_exception((exc_type, exc_value, exc_tb))
         try:
             self.show_status(f"Error: {exc_value}", PALETTE["red"])
         except Exception:

@@ -1,6 +1,38 @@
 # MD Studio — Session Handoff (2026-12-23)
 
-> **STATUS UPDATE (2026-12-27, latest): N2 — Rust grid view + thumbnails
+> **STATUS UPDATE (2026-12-27, latest): Sentry crash reporting + Android
+> startup crash (missing `ScrollView` import) fixed.**
+> - **Sentry project** `md-studio-android` (org `md-studio-bi`, platform
+>   python), DSN baked into `config.SENTRY_DSN` as a public client key
+>   (`SENTRY_DSN` env overrides; empty disables). New `utils/telemetry.py`:
+>   `init_telemetry("desktop"|"android")` at startup (`main.py`,
+>   `androidui/app.py`); environment `production` for the APK / frozen
+>   desktop builds else `development`; `traces_sample_rate` 0.1 prod / 1.0
+>   dev; `LoggingIntegration()` forwards the app logger's INFO+ records as
+>   Sentry logs; tags `component`, `platform`; release
+>   `md-studio-android@<versionName>` (via jnius) /
+>   `md-studio-desktop@<version.txt|dev>` (build scripts stamp version.txt,
+>   `release.yml` passes the tag). Kivy hook registers an
+>   `ExceptionManager` handler that captures + flushes + returns RAISE
+>   (Kivy's crash behaviour unchanged); `run_android` flushes on fatal
+>   exceptions; desktop `_on_callback_error` calls
+>   `telemetry.capture_exception`.
+> - `buildozer.spec`: requirements += `sentry-sdk`, permissions +=
+>   `INTERNET`; `requirements.txt` += `sentry-sdk`.
+> - Verified end-to-end: real desktop app with a temporary startup trigger
+>   sent `RuntimeError: Sentry test error ...` to Sentry (issue
+>   `MD-STUDIO-ANDROID-1`, then resolved) with readable stack frames
+>   (`main.py:39/45`), a trace (`d9cb024b...`) and the verification log.
+> - **Android launch crash root cause:** `androidui/app.py` calls
+>   `ScrollView()` in 4 screens but never imported it → `NameError` inside
+>   `MDStudioApp.build()` (fatal, right after the splash) — the bug behind
+>   the failed N1 launch check. Added
+>   `from kivy.uix.scrollview import ScrollView`; pyflakes clean on all
+>   touched modules.
+> - Rebuilt APK dispatched from `main` onto release v1.5.0 for device
+>   testing (Sentry now reports any remaining crash automatically).
+
+> **STATUS UPDATE (2026-12-27, later): N2 — Rust grid view + thumbnails
 > implemented.**
 > - `rust_app/` now mirrors the Python C3 grid policy: `explorer_view`
 >   setting with validation (`settings.rs`), toolbar toggle ("▦ Grid" /

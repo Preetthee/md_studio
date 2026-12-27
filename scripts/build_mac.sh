@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Build "MD Studio.app" with PyInstaller on macOS (dev or CI).
 #
-# Usage:  bash scripts/build_mac.sh
+# Usage:  bash scripts/build_mac.sh [version]
+#
+# The optional version (CI passes the release tag) is written to
+# Contents/Resources/version.txt; utils/telemetry.py reads it as the Sentry
+# release for frozen builds.
 #
 # Uses the project venv when present, otherwise whatever python3 is on PATH
 # (the release workflow in .github/workflows/release.yml relies on that).
@@ -36,5 +40,12 @@ fi
     --add-data "tools:tools" \
     --collect-all customtkinter \
     "$root/main.py"
+
+version="${1:-}"
+version="${version#v}"
+if [ -n "$version" ]; then
+    printf '%s\n' "$version" > \
+        "$root/dist/MD Studio/MD Studio.app/Contents/Resources/version.txt"
+fi
 
 echo "Build complete: $root/dist/MD Studio/MD Studio.app"

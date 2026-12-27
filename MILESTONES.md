@@ -34,6 +34,7 @@
 | R — Rust gpui desktop port | Desktop parity with the Python app | `rust_app/` | **Implemented (v1.5.0)** |
 | A2 — Android UI overhaul | Preetthee feedback 2026-12-26 | `androidui/*`, `utils/settings.py`, `.github/workflows/android.yml` | **Implemented — awaiting device feedback** |
 | N2 — Rust grid view + thumbnails | Preetthee plan 2026-12-27 | `rust_app/*` | **Implemented — awaiting on-device acceptance** |
+| S1 — Sentry crash reporting | Preetthee request 2026-12-27 | `utils/telemetry.py`, `config.py`, `main.py`, `androidui/app.py`, `ui/main_window.py`, `buildozer.spec`, `requirements.txt` | **Implemented — verified by test error** |
 
 ## Next milestones (planned 2026-12-27, Preetthee-approved ordering)
 
