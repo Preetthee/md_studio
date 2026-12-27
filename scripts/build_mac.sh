@@ -3,8 +3,10 @@
 #
 # Usage:  bash scripts/build_mac.sh [version]
 #
-# The optional version (CI passes the release tag) is written to
-# Contents/Resources/version.txt; utils/telemetry.py reads it as the Sentry
+# The optional version (CI passes the release tag) is written beside the
+# executable (dist/MD Studio/version.txt, which is what the release zip
+# ships) and into the .app bundle's Contents/Resources/version.txt when
+# PyInstaller produces one; utils/telemetry.py reads it as the Sentry
 # release for frozen builds.
 #
 # Uses the project venv when present, otherwise whatever python3 is on PATH
@@ -44,8 +46,14 @@ fi
 version="${1:-}"
 version="${version#v}"
 if [ -n "$version" ]; then
-    printf '%s\n' "$version" > \
-        "$root/dist/MD Studio/MD Studio.app/Contents/Resources/version.txt"
+    # PyInstaller's macOS onedir output is dist/MD Studio/ (executable +
+    # _internal/), which is what release.yml zips; the BUNDLE is a sibling
+    # dist/MD Studio.app, not nested inside the onedir folder.
+    printf '%s\n' "$version" > "$root/dist/MD Studio/version.txt"
+    app_resources="$root/dist/MD Studio.app/Contents/Resources"
+    if [ -d "$app_resources" ]; then
+        printf '%s\n' "$version" > "$app_resources/version.txt"
+    fi
 fi
 
-echo "Build complete: $root/dist/MD Studio/MD Studio.app"
+echo "Build complete: $root/dist/MD Studio (+ dist/MD Studio.app)"
