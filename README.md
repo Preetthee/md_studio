@@ -233,8 +233,19 @@ APK on the phone.
 
 - On first launch, grant **All files access** (Android 11+ requires this for
   the app to read your media folder; the app walks you to the system page).
-- Folder selection is an in-app navigator over your shared storage — no
-  file-picker dialog needed.
+- Folder selection is an in-app navigator over your shared storage with
+  quick-access shortcuts (DCIM, Pictures, …) and persisted recent folders —
+  no file-picker dialog needed.
+- The file list has a search field, filter chips (All / Mismatched /
+  Matched / No dates), media tiles with thumbnails where Kivy can decode
+  the format, mismatch/match chips, per-file detail popups, and
+  select-all / select-mismatches / clear shortcuts.
+- **Restore backups** works like on desktop: find `.bak` siblings, confirm,
+  copy back, then one question about deleting the backups (kept by default).
+- Finished batches and restores trigger a MediaStore rescan so gallery apps
+  show the new dates immediately.
+- Settings screen: dark/light theme (same palettes as desktop), scan and
+  backup defaults, engine info and switching.
 - The **built-in Python engine** is the default on Android (it covers
   MP4/MOV/M4V, JPEG, HEIC and PNG with zero external dependencies);
   ExifTool and Perl do not ship inside an APK.
@@ -249,7 +260,9 @@ buildozer -v android debug
 ```
 
 The APK lands in `bin/`. CI (`.github/workflows/android.yml`) builds it
-automatically on every published release.
+automatically on every published release; it also accepts a `ref` input so
+you can dispatch it with `ref=main` to build newer sources while still
+attaching the APK to a release tag.
 
 ## Project layout
 
