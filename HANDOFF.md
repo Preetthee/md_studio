@@ -1,5 +1,40 @@
 # MD Studio — Session Handoff (2026-12-23)
 
+> **STATUS UPDATE (2026-12-27): Android UI overhaul shipped for feedback.**
+> - **`androidui/app.py` rewritten (Material-style layout):** card rows with
+>   media tiles (thumbnails for Kivy-decodable images when the folder is
+>   ≤120 files, kind icons otherwise), mismatch/match chips, per-file detail
+>   popup (filesystem create/modify + every embedded field, green/red by
+>   `matches_file_modified`), search field, filter chips (All / Mismatched /
+>   Matched / No dates), select-all / select-mismatches / clear shortcuts,
+>   styled toggle pills (Subfolders, Source, Backup), progress bar during
+>   batches, redesigned permission screen.
+> - **Folder picker:** quick-access shortcuts (DCIM, Pictures, Movies, …),
+>   persisted recent folders (`recent_folders` added to `utils/settings.py`
+>   DEFAULTS), gear → Settings.
+> - **Settings screen (new):** dark/light theme switch (mirrors desktop
+>   palettes via `config.apply_theme` + full UI rebuild), recursive-scan and
+>   backup defaults (now persisted from the Files screen too), engine info +
+>   switch when an alternative engine is available, about section.
+> - **Restore-backups flow on Android (desktop parity):** Files screen
+>   "Restore backups" → `find_backups` over the open folder (+ subfolders
+>   when recursive) → confirm modal → `restore_backups` on a worker thread →
+>   one "delete .bak?" question (kept by default), same semantics as
+>   `ui/monitor_panel.py`. History recorded via `record_result`.
+> - **MediaStore rescan** after batch fixes and restores (`android.media.
+>   MediaScannerConnection.scanFile` via jnius, best-effort) so Google
+>   Photos shows the new dates immediately.
+> - **`androidui/flow.py` extended (pure logic, tested locally):**
+>   `filter_rows`, `quick_access`, `remember_folder`, `backup_directories`,
+>   `format_size`, `thumb_path`, `selected_file_paths`; `FileRow` now carries
+>   `fields`/`comparison` for the detail popup.
+> - **CI:** `android.yml` gains an optional `ref` input — dispatch with
+>   `ref=main` + `tag=v1.5.0` builds newer sources but still attaches to the
+>   release (version stays the tag's). Feedback APK dispatched this session.
+> - **Verification:** `py_compile` clean; flow helpers exercised under the
+>   venv Python (format_size, remember_folder incl. limit, filter_rows all
+>   modes, backup_directories). Kivy UI itself only runs in the APK.
+
 > **STATUS UPDATE (2026-12-26): Rust gpui port v1.5.0 RELEASED** (`1c5cb8e`,
 > tag `v1.5.0`, GitHub release v1.5.0).
 > - **Feature parity with the Python desktop app reached:** restore-backups

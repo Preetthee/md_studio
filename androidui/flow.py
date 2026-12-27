@@ -3,14 +3,17 @@
 Phase F keeps the Android port honest to the desktop architecture: everything
 the Kivy app does beyond drawing widgets goes through this module, which in
 turn reuses the same core logic the desktop UI uses — core.scanner for folder
-scanning, the engine batch-read contract for embedded dates, and
-core.metadata for mismatch comparison. The Kivy layer (androidui/app.py)
-stays thin on purpose and is testable only on a device; this module runs
-anywhere.
+scanning, the engine batch-read contract for embedded dates, and core.metadata
+for mismatch comparison. The Kivy layer (androidui/app.py) stays thin on
+purpose and is testable only on a device; this module runs anywhere.
+
+The helpers here also back the mobile-UX layer: folder filtering/search,
+quick-access shortcuts, recent folders, backup scanning for the restore
+flow, and display formatting (sizes, thumbnails).
 """
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.metadata import compare_timestamps, get_timestamp_fields
@@ -24,6 +27,18 @@ _READ_CHUNK = 25
 # shows. Same order the desktop preview emphasises.
 _DISPLAY_ORDER = ("DateTimeOriginal", "CreateDate", "ModifyDate",
                   "MediaCreateDate")
+
+# Common Android shared-storage folders offered as one-tap shortcuts on the
+# folder picker. Only ones that actually exist are shown (see quick_access).
+QUICK_FOLDER_NAMES = ("DCIM", "Pictures", "Movies", "Download",
+                      "Documents", "Screenshots")
+
+# Extensions Kivy's image loaders can decode into a thumbnail. Everything
+# else (HEIC, TIFF, videos, …) falls back to a kind icon.
+_THUMB_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
+
+
+# --- folder navigation ---------------------------------------------------------
 
 
 def list_subfolders(path):
@@ -61,6 +76,38 @@ def parent_folder(path):
     return parent
 
 
+def quick_access(root):
+    """Return [(name, path)] for the standard storage folders that exist.
+
+    `root` is the primary shared-storage directory. Missing or unreadable
+    shortcuts are skipped silently.
+    """
+    result = []
+    for name in QUICK_FOLDER_NAMES:
+        candidate = Path(root) / name
+        try:
+            if candidate.is_dir():
+                result.append((name, str(candidate)))
+        except OSError:
+            continue
+    return result
+
+
+def remember_folder(recent, path, limit=6):
+    """Return a new recent-folders list with `path` moved to the front.
+
+    Pure list arithmetic — the caller persists the result. Duplicates are
+    removed case-insensitively; `recent` is never mutated.
+    """
+    target = str(path)
+    kept = [item for item in recent
+            if str(item).lower() != target.lower() and Path(item).is_dir()]
+    return [target] + kept[:limit - 1]
+
+
+# --- file rows -----------------------------------------------------------------
+
+
 @dataclass
 class FileRow:
     """One file in the Android file list.
@@ -69,6 +116,8 @@ class FileRow:
     available embedded timestamp string (None when the file carries none).
     `mismatch` is True when an embedded date disagrees with the filesystem
     modify date, False when one agrees, None when nothing is comparable.
+    `fields`/`comparison` carry the full per-tag detail for the file detail
+    popup (comparison entries mirror core.metadata.compare_timestamps).
     `selected` drives the batch and defaults to True.
     """
 
@@ -76,6 +125,8 @@ class FileRow:
     embedded_date: "str | None" = None
     mismatch: "bool | None" = None
     selected: bool = True
+    fields: dict = field(default_factory=dict)
+    comparison: dict = field(default_factory=dict)
 
 
 def load_folder(path, recursive=False, engine=None) -> "list[FileRow]":
@@ -103,11 +154,13 @@ def load_folder(path, recursive=False, engine=None) -> "list[FileRow]":
 
         meta = metas.pop(0)
         timestamps = get_timestamp_fields(meta)
+        row.fields = timestamps
         row.embedded_date = next(
-            (timestamps[field] for field in _DISPLAY_ORDER if timestamps.get(field)),
+            (timestamps[f] for f in _DISPLAY_ORDER if timestamps.get(f)),
             None,
         )
         comparison = compare_timestamps(row.file_info, timestamps)
+        row.comparison = comparison
         flags = [entry["matches_file_modified"] for entry in comparison.values()]
         if any(flag is False for flag in flags):
             row.mismatch = True
@@ -117,3 +170,72 @@ def load_folder(path, recursive=False, engine=None) -> "list[FileRow]":
             row.mismatch = None
 
     return rows
+
+
+# --- list filtering -------------------------------------------------------------
+
+
+def filter_rows(rows, query="", mode="all"):
+    """Return the rows matching a search query and a mismatch filter mode.
+
+    `mode` is "all", "mismatched" (embedded date disagrees), "matched"
+    (an embedded date agrees with the filesystem), or "nodate" (nothing
+    comparable). Rows keep their selection state; filtering only chooses
+    which rows the list shows. Selection changes apply to the full row set.
+    """
+    needle = query.strip().lower()
+    kept = []
+    for row in rows:
+        if mode == "mismatched" and row.mismatch is not True:
+            continue
+        if mode == "matched" and row.mismatch is not False:
+            continue
+        if mode == "nodate" and row.mismatch is not None:
+            continue
+        if needle and needle not in row.file_info.name.lower():
+            continue
+        kept.append(row)
+    return kept
+
+
+# --- display helpers -----------------------------------------------------------
+
+
+def format_size(size_bytes: int) -> str:
+    """Human-readable file size ("1.4 MB") for row details."""
+    value = float(size_bytes)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            if unit == "B":
+                return f"{int(value)} {unit}"
+            return f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{size_bytes} B"  # unreachable; keeps the linter honest
+
+
+def thumb_path(file_info) -> "str | None":
+    """Return the file's path when Kivy can render it as a thumbnail."""
+    if file_info.extension in _THUMB_EXTENSIONS:
+        return str(file_info.path)
+    return None
+
+
+def backup_directories(path, recursive=False) -> list:
+    """Directories to search for .bak siblings, for the restore flow.
+
+    Non-recursive returns just `path`; recursive collects every subfolder
+    via os.walk (unreadable directories are skipped silently). find_backups
+    ignores directories without usable backups, so over-broad lists are fine.
+    """
+    directories = [str(path)]
+    if recursive:
+        root = Path(path)
+        for current, dirnames, _filenames in os.walk(root):
+            for name in dirnames:
+                directories.append(str(Path(current) / name))
+    return directories
+
+
+def selected_file_paths(rows) -> list:
+    """Paths of the selected rows, in list order."""
+    return [row.file_info.path for row in rows if row.selected]

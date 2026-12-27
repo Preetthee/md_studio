@@ -8,7 +8,9 @@ name: Android APK
 # this workflow explicitly (workflow_dispatch IS allowed through
 # GITHUB_TOKEN) with the tag as input, after `gh release create`. The
 # `release: published` trigger remains for manually published releases.
-# The checkout uses the input tag so the APK is built from tagged sources.
+# The checkout uses the input tag (or the optional `ref` input, e.g. "main"
+# for feedback builds from newer sources) so the APK is built from the
+# requested sources while still attaching to the release tag.
 
 on:
   workflow_dispatch:
@@ -16,6 +18,14 @@ on:
       tag:
         description: Release tag to attach the APK to (e.g. v1.4.0)
         required: true
+        type: string
+      ref:
+        description: >-
+          Branch or commit to build the sources from (defaults to the tag).
+          Set "main" to rebuild a released tag's APK from newer sources
+          for feedback; the APK still attaches to `tag` and keeps the tag's
+          version number.
+        required: false
         type: string
   release:
     types: [published]
@@ -30,7 +40,7 @@ jobs:
     timeout-minutes: 150
 
     steps:
-      - name: Resolve the release tag
+      - name: Resolve the release tag and source ref
         id: tag
         run: |
           TAG="${{ inputs.tag }}"
@@ -38,12 +48,17 @@ jobs:
             # release event: ref_name is the tag itself
             TAG="$GITHUB_REF_NAME"
           fi
+          REF="${{ inputs.ref }}"
+          if [ -z "$REF" ]; then
+            REF="$TAG"
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
 
       - name: Check out the tagged sources
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          ref: ${{ steps.tag.outputs.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5

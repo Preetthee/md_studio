@@ -20,6 +20,7 @@ DEFAULTS = {
     "metadata_engine": DEFAULT_ENGINE,
     "backup_before_write": True,    # one-time .bak copy before first modification
     "explorer_view": EXPLORER_VIEW_DEFAULT,  # Explorer list or tile grid
+    "recent_folders": [],           # recently opened folders (most recent first)
 }
 
 
@@ -41,6 +42,8 @@ def load_settings() -> dict:
                     settings[key] = value
                 elif key == "explorer_view" and value in EXPLORER_VIEWS:
                     settings[key] = value
+                elif key == "recent_folders" and isinstance(value, list):
+                    settings[key] = [str(item) for item in value if isinstance(item, str)]
     except (OSError, json.JSONDecodeError):
         pass
     return settings
