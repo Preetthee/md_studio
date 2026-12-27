@@ -17,12 +17,35 @@ pub const SUPPORTED_EXTENSIONS: &[&str] = &[
 const VIDEO_EXTENSIONS: &[&str] =
     &[".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".3gp"];
 
+/// Extensions the `image` crate can decode into grid thumbnails; anything
+/// else (HEIC, videos, ...) falls back to the kind icon instead of failing —
+/// the twin of file_browser.py's THUMBNAILABLE_EXTENSIONS.
+pub const THUMBNAILABLE_EXTENSIONS: &[&str] = &[
+    ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".gif",
+];
+
 pub fn kind_for(extension: &str) -> &'static str {
     if VIDEO_EXTENSIONS.contains(&extension) {
         "video"
     } else {
         "image"
     }
+}
+
+/// Kind → glyph fallback shown on grid tiles when no thumbnail is available
+/// (mirrors config.py's MEDIA_ICONS).
+pub const MEDIA_ICONS: [(&str, &str); 3] = [
+    ("image", "\u{1f5bc}"), // 🖼
+    ("video", "\u{1f3ac}"), // 🎬
+    ("other", "\u{1f4c4}"), // 📄
+];
+
+pub fn media_icon(kind: &str) -> &'static str {
+    MEDIA_ICONS
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map(|(_, glyph)| *glyph)
+        .unwrap_or("📄")
 }
 
 /// Charcoal & Amber palette — same semantic roles as the desktop app.

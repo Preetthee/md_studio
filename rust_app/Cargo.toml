@@ -9,6 +9,13 @@ edition = "2021"
 gpui = { package = "gpui-pre", version = "=0.3.14" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14" }
 rfd = "0.15"
+# Thumbnail decoding for the explorer grid view (N2). The feature set matches
+# the formats the Python app thumbnails (ui/file_browser.py
+# THUMBNAILABLE_EXTENSIONS); HEIC stays out, so it keeps the kind icon like
+# the Python app. gpui depends on the same crate, so cargo unifies one build.
+image = { version = "0.25", default-features = false, features = [
+    "jpeg", "png", "bmp", "tiff", "webp", "gif",
+] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }

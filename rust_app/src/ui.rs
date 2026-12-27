@@ -46,6 +46,7 @@ impl App {
                 this.update(cx, |this, cx| {
                     crate::state::poll_scan(&mut this.state);
                     crate::state::poll_batch(&mut this.state);
+                    crate::state::poll_thumbs(&mut this.state);
                     if this.state.toast.is_some() && Instant::now() > this.state.toast_until {
                         this.state.toast = None;
                     }
@@ -63,7 +64,7 @@ impl App {
 }
 
 impl Render for App {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette();
         let entity = cx.entity();
 
@@ -77,7 +78,7 @@ impl Render for App {
 
         let mut content = div().flex_1().flex_col().overflow_hidden().px_4().py_3();
         content = content.child(match self.state.nav {
-            "explorer" => explorer::page(&mut self.state, entity.clone()),
+            "explorer" => explorer::page(&mut self.state, entity.clone(), window),
             "editor" => editor::page(&mut self.state, entity.clone()),
             "monitor" => misc::monitor(&mut self.state, entity.clone()),
             "history" => misc::history(&mut self.state, entity.clone()),

@@ -1,5 +1,28 @@
 # MD Studio — Session Handoff (2026-12-23)
 
+> **STATUS UPDATE (2026-12-27, latest): N2 — Rust grid view + thumbnails
+> implemented.**
+> - `rust_app/` now mirrors the Python C3 grid policy: `explorer_view`
+>   setting with validation (`settings.rs`), toolbar toggle ("▦ Grid" /
+>   "☰ List"), virtualized tile rows via `uniform_list` (TILE 152×172,
+>   gap 10, thumb area 128×84, truncated captions, "size · date" meta,
+>   `warn_bg` selection), and thumbnails from the `image` crate on a worker
+>   thread cached by (path, mtime) with a 200-entry cap (`ThumbUi` in
+>   `state.rs`, drained by `poll_thumbs` in the 100 ms poll loop). HEIC and
+>   videos keep the kind-icon fallback — same policy as Python.
+> - Column count: viewport width minus an estimated 596 px of explorer
+>   chrome, Python's `max(1, (w+GAP)/(W+GAP))` formula.
+> - gpui API facts confirmed for future work: `RenderImage::new` takes
+>   `impl Into<SmallVec<[Frame;1]>>` (`assets.rs`); `Frame::new(RgbaImage)`
+>   from `image` 0.25; `img(Arc<RenderImage>)` renders synchronously;
+>   `Pixels.0` is private — use `f32::from(pixels)`; `gap(px(..))` comes
+>   from `gpui_macros::style_helpers`.
+> - Verified: `cargo build` clean; `MDS_AUTO_SCAN` smoke in grid mode shows
+>   thumbnails tiling across the panel; list mode regression clean.
+> - Next: user acceptance of N2 checklist (persistence, 300-file smoothness,
+>   icon fallbacks, light theme), then N3 (Android history viewer), then
+>   N4 (cut v1.6.0).
+
 > **STATUS UPDATE (2026-12-27, later): Android crash fix + stable signing.**
 > - **User report 1 — crash after the loading screen:** `FilesScreen.
 >   __init__` set the default filter chip's state mid-construction, firing

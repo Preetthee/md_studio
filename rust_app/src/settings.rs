@@ -12,10 +12,18 @@ pub struct Settings {
     /// "dark" or "light" — same appearance setting as utils/settings.py.
     #[serde(default = "default_appearance")]
     pub appearance: String,
+    /// "list" or "grid" — Explorer view mode, mirroring config.py's
+    /// EXPLORER_VIEWS / EXPLORER_VIEW_DEFAULT.
+    #[serde(default = "default_explorer_view")]
+    pub explorer_view: String,
 }
 
 fn default_appearance() -> String {
     "dark".to_string()
+}
+
+fn default_explorer_view() -> String {
+    "list".to_string()
 }
 
 impl Default for Settings {
@@ -25,7 +33,20 @@ impl Default for Settings {
             backup_before_write: true,
             recursive_scan: false,
             appearance: "dark".to_string(),
+            explorer_view: "list".to_string(),
         }
+    }
+}
+
+/// Per-key validation after deserialization — the Rust twin of
+/// utils/settings.py's `load_settings`, which lets defaults win over
+/// anything invalid instead of erroring.
+fn validate(settings: &mut Settings) {
+    if settings.appearance != "dark" && settings.appearance != "light" {
+        settings.appearance = "dark".to_string();
+    }
+    if settings.explorer_view != "list" && settings.explorer_view != "grid" {
+        settings.explorer_view = "list".to_string();
     }
 }
 
@@ -35,10 +56,11 @@ pub fn settings_path() -> std::path::PathBuf {
 
 pub fn load_settings() -> (Settings, std::path::PathBuf) {
     let path = settings_path();
-    let settings = std::fs::read_to_string(&path)
+    let mut settings = std::fs::read_to_string(&path)
         .ok()
         .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
         .unwrap_or_default();
+    validate(&mut settings);
     (settings, path)
 }
 

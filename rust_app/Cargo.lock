@@ -2710,6 +2710,7 @@ dependencies = [
  "chrono",
  "gpui-pre",
  "gpui-pre-platform",
+ "image",
  "rfd",
  "serde",
  "serde_json",

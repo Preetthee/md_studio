@@ -33,6 +33,7 @@
 | Windows console-flash fix | Preetthee report | `core/engines/exiftool_engine.py` | **Implemented** |
 | R — Rust gpui desktop port | Desktop parity with the Python app | `rust_app/` | **Implemented (v1.5.0)** |
 | A2 — Android UI overhaul | Preetthee feedback 2026-12-26 | `androidui/*`, `utils/settings.py`, `.github/workflows/android.yml` | **Implemented — awaiting device feedback** |
+| N2 — Rust grid view + thumbnails | Preetthee plan 2026-12-27 | `rust_app/*` | **Implemented — awaiting on-device acceptance** |
 
 ## Next milestones (planned 2026-12-27, Preetthee-approved ordering)
 
@@ -54,19 +55,35 @@ reports back. Nothing Android-heavy starts until this passes.
       switch, and settings all behave as designed.
 - [ ] Google Photos shows the corrected dates after a batch + rescan.
 
-### N2 — Rust desktop: grid view + thumbnails (parity gap)
+### N2 — Rust desktop: grid view + thumbnails (parity gap) — IMPLEMENTED
 
-The v1.5.0 Rust port ships list view only; the Python desktop app has had
-grid + Pillow thumbnails since C3. Close the gap in `rust_app/`.
+The v1.5.0 Rust port shipped list view only; the Python desktop app has had
+grid + Pillow thumbnails since C3. Closed the gap in `rust_app/`:
 
-- Grid/list toggle persisted in the port's settings (mirrors
-  `explorer_view`); virtualized tiles on the same pattern as the list.
-- Image thumbnails on a worker thread, cached by (path, mtime); unsupported
-  formats (HEIC) and videos keep the kind icon — same policy as Python C3.
+- `explorer_view` setting ("list"/"grid", validated in `load_settings`,
+  same policy as `utils/settings.py`); toolbar toggle button labeled with
+  the mode it switches TO (`▦ Grid` / `☰ List`, mirroring C3's
+  `_TOGGLE_LABELS`); selection is index-based, so it survives mode switches.
+- Grid tiles mirror `ui/file_browser.py` exactly: TILE 152×172, gap 10,
+  thumbnail area 128×84, `_truncate(name, 18)` keeping the extension,
+  "size · YYYY-MM-DD" meta line, `warn_bg` selection highlight. Rendered
+  through `uniform_list` (one item per tile row) — virtualized like the
+  list, no eager tile creation.
+- Thumbnails: new `image` crate dependency (features matching the Python
+  THUMBNAILABLE set; HEIC excluded → keeps the kind icon, same policy);
+  one worker thread decodes `thumbnail(128, 84)` off the UI thread;
+  results cached by (path, mtime) with a 200-entry oldest-first cap;
+  `poll_thumbs` drains them in the existing 100 ms poll loop.
+- Verified: `cargo build` clean; launched with `MDS_AUTO_SCAN` in grid mode
+  — tiles with colorful thumbnails render across the panel (screenshot
+  pixel analysis), list mode regression clean.
 - [ ] Toggle persists across restarts; switching modes keeps selection.
 - [ ] 300-file folder renders smoothly (virtualized, no eager tile creation).
 - [ ] Thumbnails appear for JPG/PNG; icons for HEIC/video.
 - [ ] Both themes render tiles correctly (palette parity).
+
+(Implementation done; the four acceptance checks are user-side confirmations
+on their machine.)
 
 ### N3 — Android: history viewer
 

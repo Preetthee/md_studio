@@ -1,8 +1,14 @@
 //! File Explorer page — folder scan, mismatch table, metadata preview,
 //! and the fix-confirmation flow. Mirrors the desktop app's core page.
 
-use gpui::{div, px, rgb, rgba, prelude::*, uniform_list, ClickEvent, Div, Entity, Window};
+use std::sync::Arc;
 
+use gpui::{
+    div, img, px, rgb, rgba, prelude::*, uniform_list, ClickEvent, Div, Entity, ObjectFit,
+    RenderImage, Window,
+};
+
+use crate::config;
 use crate::config::palette;
 use crate::engine;
 use crate::metadata;
@@ -15,6 +21,16 @@ use crate::ui::App;
 /// Fixed row height for the virtualized file table.
 const ROW_H: f32 = 26.0;
 const TABLE_H: f32 = 360.0;
+
+// Grid (tile) view geometry — file_browser.py's TILE_WIDTH/TILE_HEIGHT/
+// TILE_GAP/THUMB_SIZE, so both apps show identical tiles.
+const TILE_W: f32 = 152.0;
+const TILE_H: f32 = 172.0;
+const TILE_GAP: f32 = 10.0;
+/// Approximate horizontal chrome around the file panel (sidebar, page
+/// padding, preview panel, gaps, card padding) — the runtime equivalent of
+/// the Python app's canvas width when estimating grid columns.
+const EXPLORER_CHROME_W: f32 = 596.0;
 
 /// Per-render clone of one table row, so the `uniform_list` closure is
 /// 'static and never borrows the root entity during its own render.
@@ -30,9 +46,12 @@ struct RowSnap {
     checked: bool,
     selected: bool,
     mismatches: Vec<String>,
+    /// Grid-mode only: cached thumbnail for this file, if the worker has
+    /// produced one (file_browser.py `_tile_img_labels` contents).
+    thumb: Option<Arc<RenderImage>>,
 }
 
-pub fn page(state: &mut AppState, entity: Entity<App>) -> Div {
+pub fn page(state: &mut AppState, entity: Entity<App>, window: &mut Window) -> Div {
     let p = palette();
     let mut page = div().flex_1().flex_col().overflow_hidden();
     page = page.child(page_header(
@@ -54,7 +73,7 @@ pub fn page(state: &mut AppState, entity: Entity<App>) -> Div {
     }
 
     page = page.child(div().mt_2().flex().flex_row().gap_2().flex_1().overflow_hidden()
-        .child(div().flex_1().child(files_table(state, entity.clone())))
+        .child(div().flex_1().child(files_table(state, entity.clone(), window)))
         .child(div().w(px(320.0)).child(preview_panel(state))));
     page
 }
@@ -124,7 +143,26 @@ fn toolbar(state: &mut AppState, entity: Entity<App>) -> Div {
                 e.update(cx, |this, _| start_scan(&mut this.state));
             });
         }
-        row = row.child(scan_btn).child(
+        row = row.child(scan_btn);
+
+        // View-mode toggle (C3): each label shows the mode it switches TO,
+        // same as file_browser.py's _TOGGLE_LABELS. The persisted setting
+        // flips immediately; selection is index-based, so it survives the
+        // switch untouched.
+        let view_label = if state.settings.explorer_view == "grid" { "☰ List" } else { "▦ Grid" };
+        let mut view_btn = button(view_label, p.card, p.text);
+        view_btn.interactivity().element_id = Some("view-toggle".into());
+        let e = entity.clone();
+        view_btn.interactivity().on_click(move |_: &ClickEvent, _window: &mut Window, cx: &mut gpui::App| {
+            e.update(cx, |this, _| {
+                this.state.settings.explorer_view =
+                    if this.state.settings.explorer_view == "grid" { "list" } else { "grid" }.to_string();
+                crate::settings::save_settings(&this.state.settings);
+            });
+        });
+        row = row.child(view_btn);
+
+        row = row.child(
             div().text_sm().text_color(rgb(p.text_muted)).child(format!("{}", folder.display())),
         );
     }
@@ -154,9 +192,10 @@ fn toolbar(state: &mut AppState, entity: Entity<App>) -> Div {
     card(Some("Scan"), children)
 }
 
-fn files_table(state: &mut AppState, entity: Entity<App>) -> Div {
+fn files_table(state: &mut AppState, entity: Entity<App>, window: &mut Window) -> Div {
     let p = palette();
     let scan_busy = state.scan.as_ref().is_some_and(|s| s.running);
+    let grid = state.settings.explorer_view == "grid";
 
     let ready = state.metas_ready.iter().filter(|r| **r).count();
     let reading = !state.files.is_empty() && ready < state.files.len();
@@ -244,8 +283,13 @@ fn files_table(state: &mut AppState, entity: Entity<App>) -> Div {
         .child(div().w(px(132.0)).text_sm().text_color(rgb(p.text_muted)).child("File date"))
         .child(div().flex_1().text_sm().text_color(rgb(p.text_muted)).child("Status"));
 
-    // Per-render row snapshots; the uniform_list closure is 'static.
-    let rows: Vec<RowSnap> = state.files.iter().enumerate().map(|(index, info)| {
+    // Per-render row snapshots; the uniform_list closure is 'static. In grid
+    // mode each render also queues thumbnail requests for the files and
+    // attaches any cached thumbnails (mirrors file_browser.py creating
+    // tiles and calling _request_thumbnail per visible tile).
+    let mut rows: Vec<RowSnap> = Vec::with_capacity(state.files.len());
+    for index in 0..state.files.len() {
+        let info = state.files[index].clone();
         let parsed_any = state
             .metas
             .get(index)
@@ -259,7 +303,13 @@ fn files_table(state: &mut AppState, entity: Entity<App>) -> Div {
                     })
             })
             .unwrap_or(false);
-        RowSnap {
+        let thumb = if grid {
+            crate::state::request_thumbnail(state, &info);
+            crate::state::thumb_for(state, &(info.path.clone(), info.file_modify_date))
+        } else {
+            None
+        };
+        rows.push(RowSnap {
             index,
             name: info.name.clone(),
             kind: info.kind.clone(),
@@ -270,65 +320,91 @@ fn files_table(state: &mut AppState, entity: Entity<App>) -> Div {
             checked: state.checked.get(index).copied().unwrap_or(false),
             selected: state.selected == Some(index),
             mismatches: state.mismatches.get(index).cloned().unwrap_or_default(),
-        }
-    }).collect();
+            thumb,
+        });
+    }
     let count = rows.len();
     let e = entity.clone();
 
-    let list = uniform_list("files", count, move |range, _window: &mut Window, _cx: &mut gpui::App| {
-        range.map(|index| {
-            let snap = rows[index].clone();
-            let row_e = e.clone();
-            let mut row = div()
-                .flex().flex_row().items_center().h(px(ROW_H))
-                .when(snap.selected, |this| this.bg(rgb(p.warn_bg)).rounded_sm())
-                .cursor_pointer();
-            row.interactivity().element_id = Some(format!("file-row-{}", snap.index).into());
-            row.interactivity().on_click(move |_: &ClickEvent, _window: &mut Window, cx: &mut gpui::App| {
-                row_e.update(cx, |this, _| {
-                    this.state.selected = Some(snap.index);
-                    this.state.selected_meta = this.state.metas.get(snap.index).cloned();
-                });
-            });
-
-            let mut check = checkbox_cell(snap.checked);
-            let e2 = e.clone();
-            check.interactivity().element_id = Some(format!("file-check-{}", snap.index).into());
-            check.interactivity().on_click(move |_: &ClickEvent, _window: &mut Window, cx: &mut gpui::App| {
-                e2.update(cx, |this, _| {
-                    if let Some(c) = this.state.checked.get_mut(snap.index) {
-                        *c = !*c;
+    // Grid mode (C3): one uniform_list item per tile ROW — a full-width
+    // flex row of tiles. Column count uses the Python formula
+    // `max(1, (width + GAP) / (W + GAP))` on the estimated file-panel width.
+    let list = if grid {
+        let avail = (f32::from(window.viewport_size().width) - EXPLORER_CHROME_W).max(TILE_W);
+        let cols = (((avail + TILE_GAP) / (TILE_W + TILE_GAP)) as usize).max(1);
+        let row_count = count.div_ceil(cols);
+        uniform_list("files-grid", row_count, move |range, _window: &mut Window, _cx: &mut gpui::App| {
+            range.map(|row_index| {
+                let mut row = div()
+                    .flex().flex_row().gap(px(TILE_GAP))
+                    .h(px(TILE_H + TILE_GAP));
+                for col in 0..cols {
+                    let index = row_index * cols + col;
+                    if index >= count {
+                        break;
                     }
+                    row = row.child(grid_tile(rows[index].clone(), e.clone()));
+                }
+                row
+            }).collect::<Vec<Div>>()
+        })
+        .h(px(TABLE_H))
+    } else {
+        uniform_list("files", count, move |range, _window: &mut Window, _cx: &mut gpui::App| {
+            range.map(|index| {
+                let snap = rows[index].clone();
+                let row_e = e.clone();
+                let mut row = div()
+                    .flex().flex_row().items_center().h(px(ROW_H))
+                    .when(snap.selected, |this| this.bg(rgb(p.warn_bg)).rounded_sm())
+                    .cursor_pointer();
+                row.interactivity().element_id = Some(format!("file-row-{}", snap.index).into());
+                row.interactivity().on_click(move |_: &ClickEvent, _window: &mut Window, cx: &mut gpui::App| {
+                    row_e.update(cx, |this, _| {
+                        this.state.selected = Some(snap.index);
+                        this.state.selected_meta = this.state.metas.get(snap.index).cloned();
+                    });
                 });
-            });
 
-            let status = if !snap.ready {
-                div().flex().flex_row().items_center().gap_1()
-                    .child(div().text_color(rgb(p.accent)).child(spinner_glyph().to_string()))
-                    .child(div().text_sm().text_color(rgb(p.text_muted)).child("reading…"))
-            } else if !snap.mismatches.is_empty() {
-                div().text_sm().font_weight(gpui::FontWeight::BOLD).text_color(rgb(p.yellow))
-                    .truncate()
-                    .child(snap.mismatches.join(", "))
-            } else if snap.parsed_any {
-                div().text_sm().font_weight(gpui::FontWeight::BOLD).text_color(rgb(p.green)).child("OK")
-            } else {
-                div().text_sm().text_color(rgb(p.text_muted)).child("no embedded dates")
-            };
+                let mut check = checkbox_cell(snap.checked);
+                let e2 = e.clone();
+                check.interactivity().element_id = Some(format!("file-check-{}", snap.index).into());
+                check.interactivity().on_click(move |_: &ClickEvent, _window: &mut Window, cx: &mut gpui::App| {
+                    e2.update(cx, |this, _| {
+                        if let Some(c) = this.state.checked.get_mut(snap.index) {
+                            *c = !*c;
+                        }
+                    });
+                });
 
-            row
-                .child(div().w(px(22.0)).child(check))
-                .child(div().w(px(260.0)).text_sm().truncate().child(snap.name))
-                .child(div().w(px(70.0)).text_sm().truncate().child(snap.kind))
-                .child(div().w(px(76.0)).text_sm().child(snap.size))
-                .child(div().w(px(132.0)).text_sm().child(snap.date))
-                .child(div().flex_1().child(status))
-        }).collect::<Vec<Div>>()
-    })
-    // The list needs an explicit height: with the default Auto sizing
-    // behavior it lays out at 0x0 inside a sized wrapper and renders no
-    // rows at all.
-    .h(px(TABLE_H));
+                let status = if !snap.ready {
+                    div().flex().flex_row().items_center().gap_1()
+                        .child(div().text_color(rgb(p.accent)).child(spinner_glyph().to_string()))
+                        .child(div().text_sm().text_color(rgb(p.text_muted)).child("reading…"))
+                } else if !snap.mismatches.is_empty() {
+                    div().text_sm().font_weight(gpui::FontWeight::BOLD).text_color(rgb(p.yellow))
+                        .truncate()
+                        .child(snap.mismatches.join(", "))
+                } else if snap.parsed_any {
+                    div().text_sm().font_weight(gpui::FontWeight::BOLD).text_color(rgb(p.green)).child("OK")
+                } else {
+                    div().text_sm().text_color(rgb(p.text_muted)).child("no embedded dates")
+                };
+
+                row
+                    .child(div().w(px(22.0)).child(check))
+                    .child(div().w(px(260.0)).text_sm().truncate().child(snap.name))
+                    .child(div().w(px(70.0)).text_sm().truncate().child(snap.kind))
+                    .child(div().w(px(76.0)).text_sm().child(snap.size))
+                    .child(div().w(px(132.0)).text_sm().child(snap.date))
+                    .child(div().flex_1().child(status))
+            }).collect::<Vec<Div>>()
+        })
+        // The list needs an explicit height: with the default Auto sizing
+        // behavior it lays out at 0x0 inside a sized wrapper and renders no
+        // rows at all.
+        .h(px(TABLE_H))
+    };
 
     let mut table = div()
         .bg(rgb(p.card))
@@ -337,9 +413,11 @@ fn files_table(state: &mut AppState, entity: Entity<App>) -> Div {
         .rounded_md()
         .px_3()
         .py_2()
-        .child(header)
-        .child(column_head)
-        .child(list);
+        .child(header);
+    if !grid {
+        table = table.child(column_head);
+    }
+    table = table.child(list);
 
     // Source selector + re-evaluate.
     let mut modify_btn = source_pill("FileModifyDate", state.source == processor::FILE_MODIFY_SOURCE);
@@ -374,6 +452,78 @@ fn files_table(state: &mut AppState, entity: Entity<App>) -> Div {
             .child(reeval),
     );
     table
+}
+
+/// One grid tile — the Rust twin of file_browser.py `_create_tile`: a
+/// thumbnail area (cached thumbnail or the kind-icon fallback), a truncated
+/// name, and a "size · date" meta line. Clicking selects the file, same as
+/// the list rows; the selection highlight matches the Rust list style.
+fn grid_tile(snap: RowSnap, e: Entity<App>) -> Div {
+    let p = palette();
+    let index = snap.index;
+    let mut tile = div()
+        .w(px(TILE_W))
+        .h(px(TILE_H))
+        .rounded_lg()
+        .cursor_pointer()
+        .flex()
+        .flex_col()
+        .items_center()
+        .when(snap.selected, |this| this.bg(rgb(p.warn_bg)));
+    tile.interactivity().element_id = Some(format!("grid-tile-{}", index).into());
+    tile.interactivity().on_click(move |_: &ClickEvent, _window: &mut Window, cx: &mut gpui::App| {
+        e.update(cx, |this, _| {
+            this.state.selected = Some(index);
+            this.state.selected_meta = this.state.metas.get(index).cloned();
+        });
+    });
+
+    // Thumbnail area: cached thumbnail when the worker produced one,
+    // otherwise the kind-icon fallback (videos, HEIC, undecodable files) —
+    // file_browser.py's thumb_label logic.
+    let mut area = div()
+        .w(px(128.0))
+        .h(px(84.0))
+        .mt_3()
+        .rounded_sm()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .justify_center();
+    match snap.thumb {
+        Some(image) => {
+            area = area.child(img(image).w_full().h_full().object_fit(ObjectFit::Contain));
+        }
+        None => {
+            area = area.child(
+                div().text_2xl().text_color(rgb(p.text_muted)).child(config::media_icon(&snap.kind)),
+            );
+        }
+    }
+
+    // Tile meta line: "size · YYYY-MM-DD" (file_browser.py `_format_date_short`).
+    let short_date: String = snap.date.chars().take(10).collect();
+
+    tile
+        .child(area)
+        .child(div().text_sm().max_w(px(140.0)).truncate().child(truncate_name(&snap.name, 18)))
+        .child(div().text_sm().text_color(rgb(p.text_muted)).child(format!("{} · {}", snap.size, short_date)))
+}
+
+/// file_browser.py `_truncate`: shorten a file name for the tile caption,
+/// keeping the extension.
+fn truncate_name(name: &str, limit: usize) -> String {
+    if name.chars().count() <= limit {
+        return name.to_string();
+    }
+    if let Some(dot_pos) = name.rfind('.') {
+        let (stem, dot) = name.split_at(dot_pos);
+        let keep = limit.saturating_sub(dot.chars().count() + 2).max(4).min(stem.chars().count());
+        let trimmed: String = stem.chars().take(keep).collect::<String>();
+        return format!("{}…{}", trimmed.trim_end(), dot);
+    }
+    let trimmed: String = name.chars().take(limit.saturating_sub(1)).collect::<String>();
+    format!("{}…", trimmed.trim_end())
 }
 
 fn preview_panel(state: &AppState) -> Div {
