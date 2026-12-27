@@ -99,7 +99,21 @@ jobs:
           } else {
             $changelog = (git log --no-merges --pretty=format:"- %s (%h)" "$prev..$tag") -join "`n"
           }
-          $notes = "## What's changed`n`n$changelog"
+          $notes = @"
+          ## What's changed
+
+          $changelog
+
+          ## Android
+
+          - New Material-style UI: media tiles and thumbnails, search, filter chips, selection shortcuts, per-file detail popups, quick-access and recent folders, Settings (theme, scan and backup defaults, engine) and the new History screen (finished batches and backup restores).
+          - Sentry crash reporting is built in: errors are reported to the md-studio-android project automatically, including stack traces, logs and traces.
+          - APKs are signed with MD Studio's stable key. If installing over an older APK fails with "App not installed as package conflicts with an existing package", uninstall MD Studio once: this and all later upgrades then install in place.
+
+          ## Rust desktop port (Windows)
+
+          md_studio_rs-$version-windows-x64.exe is the native Rust/gpui desktop app, built from this tag: explorer list and grid views with thumbnails, restore-backups flow with the one-time .bak cleanup question, batch source picker with the embedded EXIF/XMP sources, light/dark themes, history and settings. ExifTool on PATH is optional (built-in Rust engine fallback).
+          "@
           # Idempotent: re-pushing a tag re-runs this job against an existing
           # release, so create only when missing and always (clobber-)upload
           # the Windows artifacts.

@@ -36,6 +36,10 @@ Set `MDS_AUTO_SCAN=<dir>` to start a scan of `<dir>` on launch.
 - Mismatch detection: filesystem date vs embedded EXIF/XMP dates, with the
   same parse-strictness rules as the Python oracle (ExifTool dates may carry
   timezone offsets; only wall-clock values are compared).
+- Explorer list and grid views, with a persisted toggle. Grid tiles match
+  the Python layout and show thumbnails (JPG/PNG/BMP/TIFF/WebP/GIF, decoded
+  off the UI thread and cached by path+mtime); HEIC and videos keep their
+  kind icons, same policy as the Python app.
 - Batch fix with a source picker: two filesystem sources (file modified,
   file created) and four embedded-field sources (EXIF DateTimeOriginal,
   CreateDate, ModifyDate, XMP Date) — copy from any of them onto the rest.
@@ -47,6 +51,7 @@ Set `MDS_AUTO_SCAN=<dir>` to start a scan of `<dir>` on launch.
 
 ## Known gaps
 
-- Grid/thumbnail view is not implemented (list view only).
+- Sentry crash reporting is wired into the Python desktop and Android apps
+  only; the Rust port does not report errors yet.
 
 Built for Preetthee.
