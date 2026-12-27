@@ -29,8 +29,13 @@
 >   the failed N1 launch check. Added
 >   `from kivy.uix.scrollview import ScrollView`; pyflakes clean on all
 >   touched modules.
-> - Rebuilt APK dispatched from `main` onto release v1.5.0 for device
->   testing (Sentry now reports any remaining crash automatically).
+> - APK rebuilt from `main` (run 52098741551) and attached to release
+>   v1.5.0; verified inside the downloaded APK: `sentry_sdk` 3.1.0 +
+>   `urllib3` in `libpybundle.so`, DSN in `config.pyc`, `ScrollView`
+>   import in `androidui/app.pyc`, `INTERNET` permission in the manifest,
+>   signature SHA-256 `4E:34:B5:...:60:07` (same stable key, installs in
+>   place over the previous v1.5.0 APK). Awaiting on-device test; any
+>   remaining crash lands in Sentry automatically.
 
 > **STATUS UPDATE (2026-12-27, later): N2 — Rust grid view + thumbnails
 > implemented.**
