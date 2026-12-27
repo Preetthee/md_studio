@@ -31,6 +31,74 @@
 | D1 — JPEG in the built-in engine | Dual-engine expansion | `core/engines/jpeg_exif.py`, `core/engines/python_engine.py`, `README.md` | **Implemented** |
 | D2 — HEIC in the built-in engine | Dual-engine expansion | `core/engines/heic_exif.py`, `core/engines/tiff_core.py`, `core/engines/python_engine.py`, `core/capabilities.py`, `README.md` | **Implemented** |
 | Windows console-flash fix | Preetthee report | `core/engines/exiftool_engine.py` | **Implemented** |
+| R — Rust gpui desktop port | Desktop parity with the Python app | `rust_app/` | **Implemented (v1.5.0)** |
+| A2 — Android UI overhaul | Preetthee feedback 2026-12-26 | `androidui/*`, `utils/settings.py`, `.github/workflows/android.yml` | **Implemented — awaiting device feedback** |
+
+## Next milestones (planned 2026-12-27, Preetthee-approved ordering)
+
+> Sequencing rationale: the Android overhaul is on-device unverified, so its
+> feedback gates further Android work; the Rust grid view is the largest
+> remaining parity gap and is self-contained; the Android history viewer is
+> a cheap win (data already recorded); then cut v1.6.0 so the new Android UI
+> ships under its own version instead of riding on v1.5.0.
+
+### N1 — Android feedback verification (gate for N3)
+
+User installs the crash-fixed APK (stable-signature build from `main`) and
+reports back. Nothing Android-heavy starts until this passes.
+
+- [ ] App launches past the splash into the folder picker (no crash).
+- [ ] Upgrading over a previously installed MD Studio APK works in place
+      (one-time uninstall of any pre-keystore install is acceptable).
+- [ ] Folder navigation, scanning, batch fix, restore-backups flow, theme
+      switch, and settings all behave as designed.
+- [ ] Google Photos shows the corrected dates after a batch + rescan.
+
+### N2 — Rust desktop: grid view + thumbnails (parity gap)
+
+The v1.5.0 Rust port ships list view only; the Python desktop app has had
+grid + Pillow thumbnails since C3. Close the gap in `rust_app/`.
+
+- Grid/list toggle persisted in the port's settings (mirrors
+  `explorer_view`); virtualized tiles on the same pattern as the list.
+- Image thumbnails on a worker thread, cached by (path, mtime); unsupported
+  formats (HEIC) and videos keep the kind icon — same policy as Python C3.
+- [ ] Toggle persists across restarts; switching modes keeps selection.
+- [ ] 300-file folder renders smoothly (virtualized, no eager tile creation).
+- [ ] Thumbnails appear for JPG/PNG; icons for HEIC/video.
+- [ ] Both themes render tiles correctly (palette parity).
+
+### N3 — Android: history viewer
+
+`utils.logger.record_result` already logs every batch and restore on the
+phone; there is no viewer. Add one, mirroring the desktop History page.
+
+- History screen reachable from the picker or settings; lists jobs newest
+  first (state, source → destinations, counts, elapsed, file names) via
+  `get_processing_history`; Refresh + Clear controls.
+- [ ] Completed batch appears in the list immediately after finishing.
+- [ ] Restore-backup jobs appear with their counts.
+- [ ] Clear empties the list and persists.
+
+### N4 — Cut v1.6.0
+
+Release the Android overhaul + any N2/N3 wins under their own version, so
+the APK and desktop assets stop riding on v1.5.0.
+
+- [ ] `Cargo.toml` + `buildozer.spec` versions handled by the existing tag
+      flow; release body documents the Android UI overhaul and signing-key
+      change (uninstall-once note).
+- [ ] All CI jobs green; assets: Windows setup + portable, macOS arm64 +
+      intel, Rust exe, Android APK.
+
+### N5 — Optional, decide after N4
+
+- Play Store listing: needs a real release keystore (separate from the
+  debug one), versioned releases, and a privacy policy; only if the app
+  goes beyond sideloading.
+- Android rewrite evaluation: if Kivy keeps blocking progress (SAF picker,
+  video thumbnails, HEIC thumbnails), scope a native or Flutter rewrite
+  against the shared `core/` contract before committing to it.
 
 ## Phase B — Pure-Python MP4/MOV engine (implemented 2026-12-21)
 
