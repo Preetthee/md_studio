@@ -32,8 +32,16 @@
 >   smoke (20 checks) passes; new stubbed-Kivy glyph/ANR smoke (9 checks:
 >   no AsyncImage import, plain-word picker/files chrome, row badge +
 >   `[x]`/`[ ]` toggle, zero missing-glyph chars, media_badge mapping).
-> - Rebuilt APK dispatched from `main` to replace the v1.6.0 APK asset
->   (same stable keystore; upgrades in place from the user's v1.5.0).
+> - Rebuilt APK from `main` (`4a2ebb7`, CI run `52241318841`, success) and
+>   replaced the v1.6.0 asset (`mdstudio-1.6.0-arm64-v8a-debug.apk`,
+>   32,574,717 bytes, sha256
+>   `579F8073F17C26D1A6547F4E579C096AE6AFAB6FDB35F4AF069F622A65665C3D`).
+>   Verified inside the downloaded APK: no `AsyncImage`/`MEDIA_ICONS`/
+>   `thumb_path` in the pyc files, `Settings`/`Up`/`Back`/`[x]`/`[ ]`/
+>   `mismatch`/`match`/`no date`/`IMG`/`VID`/`FILE`/` -> ` present, zero
+>   missing-glyph strings, HistoryScreen + ScrollView + Sentry/DSN present,
+>   versionName `1.6.0`, v2 + v3 signers match `mdstudio-debug.keystore`
+>   (same key: installs in place over the user's v1.5.0).
 
 > **STATUS UPDATE (2026-12-27, earlier): N4 — v1.6.0 RELEASED.**
 > - Tag `v1.6.0` at `e0bab1f`; release

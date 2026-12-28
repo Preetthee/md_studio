@@ -174,7 +174,10 @@ the APK and desktop assets stop riding on v1.5.0.
   Sentry had no error event (ANR is not a Python exception); logs showed
   the user on release 1.5.0 and the session ending at AsyncImage load.
 - Verified: py_compile + pyflakes; N3 history smoke (20 checks); new
-  glyph/ANR smoke (9 checks). APK rebuilt from `main` onto v1.6.0 asset.
+  glyph/ANR smoke (9 checks). APK rebuilt from `main` (run `52241318841`,
+  success) onto the v1.6.0 asset (32,574,717 bytes, sha256
+  `579F8073F17C26D1A6547F4E579C096AE6AFAB6FDB35F4AF069F622A65665C3D`);
+  pyc contents + stable-keystore signature verified.
 
 ### N5 — Optional, decide after N4
 
