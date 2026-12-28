@@ -31,7 +31,6 @@ from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
-from kivy.uix.image import AsyncImage
 from kivy.uix.label import Label
 from kivy.uix.progressbar import ProgressBar
 from kivy.uix.screenmanager import Screen, ScreenManager
@@ -314,15 +313,20 @@ class FolderPickerScreen(Screen):
         header.add_widget(flat_button("History", "card", font_size=12,
                                       on_release=self._open_history,
                                       size_hint_x=None, width=dp(76)))
-        gear = flat_button("⚙", "card", on_release=self._open_settings,
-                           size_hint_x=None, width=dp(44))
-        header.add_widget(gear)
+        # Text labels only: Kivy's bundled Roboto lacks emoji/symbol glyphs
+        # (gear, arrows, folder, check), which rendered as tofu boxes on the
+        # phone. Plain words are readable on every device.
+        settings_btn = flat_button("Settings", "card", font_size=11,
+                                   on_release=self._open_settings,
+                                   size_hint_x=None, width=dp(72))
+        header.add_widget(settings_btn)
         root.add_widget(header)
 
         nav = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(8),
                         padding=(dp(10), 0))
-        self.back_btn = flat_button("←", "card", on_release=self._go_up,
-                                    size_hint_x=None, width=dp(40))
+        self.back_btn = flat_button("Up", "card", font_size=12,
+                                    on_release=self._go_up,
+                                    size_hint_x=None, width=dp(44))
         self.path_label = muted_label(size=12)
         nav.add_widget(self.back_btn)
         nav.add_widget(self.path_label)
@@ -391,7 +395,7 @@ class FolderPickerScreen(Screen):
             for path in recent:
                 name = path.rstrip("\\/").split("\\")[-1].split("/")[-1] or path
                 self.body.add_widget(
-                    flat_button("🕘 " + name, "sidebar", size_hint_y=None,
+                    flat_button(name, "sidebar", size_hint_y=None,
                                 height=dp(46),
                                 on_release=lambda *_, p=path: self.navigate(p)))
 
@@ -405,7 +409,7 @@ class FolderPickerScreen(Screen):
         subfolders = flow.list_subfolders(self.current)
         for name, path in subfolders:
             self.body.add_widget(
-                flat_button("📁 " + name, "card", size_hint_y=None,
+                flat_button(name, "card", size_hint_y=None,
                             height=dp(48),
                             on_release=lambda *_, p=path: self.navigate(p)))
 
@@ -424,32 +428,36 @@ def _is_dir(path) -> bool:
 
 
 class FileRowWidget(BoxLayout):
-    """One media file row: selection toggle, media tile, dates, mismatch chip."""
+    """One media file row: selection toggle, media tile, dates, mismatch chip.
 
-    def __init__(self, row, files_screen, show_thumb: bool):
+    The media tile is a plain kind badge (IMG / VID / FILE). The old
+    AsyncImage thumbnails pointed Kivy at the original full-resolution
+    photos, so opening a folder with many images decoded and uploaded
+    dozens of multi-megapixel textures on the UI thread and triggered the
+    "MD Studio isn't responding" ANR; text badges render instantly and
+    use no image memory.
+    """
+
+    def __init__(self, row, files_screen):
         super().__init__(size_hint_y=None, height=dp(68), spacing=dp(8),
                          padding=(dp(8), dp(6)))
         self.row = row
         self.files_screen = files_screen
 
-        self.select_btn = flat_button("✓" if row.selected else " ",
+        self.select_btn = flat_button("[x]" if row.selected else "[ ]",
                                       "accent" if row.selected else "sidebar",
                                       text_color="on_accent" if row.selected else "text_muted",
                                       size_hint_x=None, width=dp(40),
-                                      font_size=16,
+                                      font_size=12,
                                       on_release=self._toggle)
         self.add_widget(self.select_btn)
 
         tile = BoxLayout(size_hint_x=None, width=dp(48))
         paint(tile, "sidebar")
-        thumb = flow.thumb_path(row.file_info) if show_thumb else None
-        if thumb is not None:
-            tile.add_widget(AsyncImage(source=thumb, allow_stretch=True,
-                                       keep_ratio=True,
-                                       size_hint=(1, 1)))
-        else:
-            icon = config.MEDIA_ICONS.get(row.file_info.kind, "📄")
-            tile.add_widget(Label(text=icon, font_size=20))
+        badge = Label(text=flow.media_badge(row.file_info.kind),
+                      color=col("text_muted"), font_size=11, bold=True,
+                      halign="center", valign="middle")
+        tile.add_widget(badge)
         self.add_widget(tile)
 
         info = BoxLayout(orientation="vertical", spacing=dp(2))
@@ -485,22 +493,22 @@ class FileRowWidget(BoxLayout):
 
     def refresh_chip(self):
         if self.row.mismatch is True:
-            self.chip.text = "⚠ mismatch"
+            self.chip.text = "mismatch"
             self.chip.color = col("yellow")
         elif self.row.mismatch is False:
-            self.chip.text = "✓ match"
+            self.chip.text = "match"
             self.chip.color = col("green")
         else:
-            self.chip.text = "— "
+            self.chip.text = "no date"
             self.chip.color = col("text_muted")
 
     def refresh_selection(self):
         if self.row.selected:
-            self.select_btn.text = "✓"
+            self.select_btn.text = "[x]"
             self.select_btn.background_color = col("accent")
             self.select_btn.color = col("on_accent")
         else:
-            self.select_btn.text = " "
+            self.select_btn.text = "[ ]"
             self.select_btn.background_color = col("sidebar")
             self.select_btn.color = col("text_muted")
 
@@ -513,10 +521,6 @@ class FileRowWidget(BoxLayout):
 
 class FilesScreen(Screen):
     """The core flow: review a folder's media and batch-fix its timestamps."""
-
-    # Thumbnails decode full-resolution bitmaps, so only folders up to this
-    # size render image tiles; bigger folders fall back to kind icons.
-    _THUMB_ROW_LIMIT = 120
 
     def __init__(self, app):
         super().__init__(name="files")
@@ -534,13 +538,15 @@ class FilesScreen(Screen):
 
         header = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8),
                            padding=(dp(10), 0))
-        self.back_btn = flat_button("←", "card", on_release=self._back,
-                                    size_hint_x=None, width=dp(44))
+        self.back_btn = flat_button("Back", "card", font_size=11,
+                                    on_release=self._back,
+                                    size_hint_x=None, width=dp(56))
         self.path_label = muted_label(size=11)
         header.add_widget(self.back_btn)
         header.add_widget(self.path_label)
-        header.add_widget(flat_button("⚙", "card", on_release=self._open_settings,
-                                      size_hint_x=None, width=dp(44)))
+        header.add_widget(flat_button("Settings", "card", font_size=11,
+                                      on_release=self._open_settings,
+                                      size_hint_x=None, width=dp(76)))
         root.add_widget(header)
 
         search_row = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(8),
@@ -712,9 +718,8 @@ class FilesScreen(Screen):
             self.list_box.add_widget(self.empty_label)
             self._update_fix_label()
             return
-        show_thumb = len(self.rows) <= self._THUMB_ROW_LIMIT
         for row in visible:
-            widget = FileRowWidget(row, self, show_thumb=show_thumb)
+            widget = FileRowWidget(row, self)
             self.list_box.add_widget(widget)
             self.widgets.append((row, widget))
         self._update_fix_label()
@@ -1013,8 +1018,9 @@ class SettingsScreen(Screen):
 
         header = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8),
                            padding=(dp(10), 0))
-        header.add_widget(flat_button("←", "card", on_release=self._back,
-                                      size_hint_x=None, width=dp(44)))
+        header.add_widget(flat_button("Back", "card", font_size=11,
+                                      on_release=self._back,
+                                      size_hint_x=None, width=dp(56)))
         header.add_widget(Label(text="Settings", font_size=18, color=col("text"),
                                 halign="left", valign="middle"))
         root.add_widget(header)
@@ -1161,8 +1167,9 @@ class HistoryScreen(Screen):
 
         header = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8),
                            padding=(dp(10), 0))
-        header.add_widget(flat_button("←", "card", on_release=self._back,
-                                      size_hint_x=None, width=dp(44)))
+        header.add_widget(flat_button("Back", "card", font_size=11,
+                                      on_release=self._back,
+                                      size_hint_x=None, width=dp(56)))
         header.add_widget(Label(text="History", font_size=18, color=col("text"),
                                 halign="left", valign="middle"))
         root.add_widget(header)
@@ -1336,7 +1343,7 @@ class MDStudioApp(App):
         self.sm.get_screen("files").load(path)
 
     def on_android_back(self):
-        """Hardware/gesture Back: Files/Settings → picker, History → origin."""
+        """Hardware/gesture Back: Files/Settings -> picker, History -> origin."""
         if self.sm.current in ("files", "settings"):
             self.sm.current = "picker"
             return True

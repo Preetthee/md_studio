@@ -33,9 +33,10 @@ _DISPLAY_ORDER = ("DateTimeOriginal", "CreateDate", "ModifyDate",
 QUICK_FOLDER_NAMES = ("DCIM", "Pictures", "Movies", "Download",
                       "Documents", "Screenshots")
 
-# Extensions Kivy's image loaders can decode into a thumbnail. Everything
-# else (HEIC, TIFF, videos, …) falls back to a kind icon.
-_THUMB_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
+# Short ASCII kind labels drawn in the media tile. Kivy's bundled Roboto
+# font has no emoji/symbol glyphs, so emoji icons rendered as tofu boxes on
+# Android; plain letters work everywhere.
+_MEDIA_BADGES = {"image": "IMG", "video": "VID", "other": "FILE"}
 
 
 # --- folder navigation ---------------------------------------------------------
@@ -213,11 +214,9 @@ def format_size(size_bytes: int) -> str:
     return f"{size_bytes} B"  # unreachable; keeps the linter honest
 
 
-def thumb_path(file_info) -> "str | None":
-    """Return the file's path when Kivy can render it as a thumbnail."""
-    if file_info.extension in _THUMB_EXTENSIONS:
-        return str(file_info.path)
-    return None
+def media_badge(kind: str) -> str:
+    """ASCII tile label for a media kind ("IMG", "VID" or "FILE")."""
+    return _MEDIA_BADGES.get(kind, _MEDIA_BADGES["other"])
 
 
 # --- history display ------------------------------------------------------------
@@ -240,7 +239,8 @@ def history_job_display(job: dict) -> dict:
         raw_destinations = []
     destinations = [str(item) for item in raw_destinations if str(item)]
     source = str(job.get("source_tag", "?"))
-    route = (f"{source} \u2192 {', '.join(destinations)}"
+    # ASCII arrow: Roboto in the APK has no U+2192 glyph (it rendered as tofu).
+    route = (f"{source} -> {', '.join(destinations)}"
              if destinations else source)
     cancelled = bool(job.get("cancelled"))
     state = "Cancelled" if cancelled else "Finished"

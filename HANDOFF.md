@@ -1,6 +1,41 @@
 # MD Studio — Session Handoff (2026-12-23)
 
-> **STATUS UPDATE (2026-12-27, latest): N4 — v1.6.0 RELEASED.**
+> **STATUS UPDATE (2026-12-28, latest): Android fix — missing-glyph tofu
+> icons + "isn't responding" ANR.** (User report + screenshots.)
+> - **Sentry check:** no Android error/exception exists. The project only
+>   has the earlier resolved desktop test error. App logs show the user was
+>   running **md-studio-android@1.5.0** (the Sentry + ScrollView v1.5.0 APK),
+>   launched 12:11 and 12:30 local; the 12:30 session's last logs are
+>   `Loader: using a thread pool of 2 workers` + `AsyncImage` deprecation
+>   warnings at 12:30:57, then nothing. An ANR ("MD Studio isn't
+>   responding") is an Android main-thread watchdog, not a Python exception,
+>   so Sentry does not capture it as an error event.
+> - **ANR root cause/fix:** `FileRowWidget` wrapped every image file in
+>   `kivy.uix.image.AsyncImage(source=<original full-res photo>)` (up to
+>   120 rows), so opening DCIM/Camera decoded/uploaded full-resolution
+>   bitmaps on the phone and froze the UI thread. Removed AsyncImage and
+>   the thumbnail path entirely; the media tile now shows a plain ASCII
+>   badge (`IMG` / `VID` / `FILE` via `androidui.flow.media_badge`). No
+>   image memory or loader work on folder open. (`flow.thumb_path` and
+>   `_THUMB_EXTENSIONS` removed.)
+> - **Tofu glyphs root cause/fix:** Kivy's bundled `Roboto-Regular.ttf`
+>   only covers 896 codepoints — no `← → ⚙ ⚠ ✓` or emoji (`📁 🕘 📄 🖼 🎬`).
+>   The UI rendered these as ☒ boxes (back/up arrow, gear, folder/recent
+>   icons, checkmarks, warning chip). Replaced every one with plain text:
+>   picker/files/settings/history back = "Up"/"Back", gear = "Settings",
+>   recent/folder rows = names only, selection = `[x]`/`[ ]`, chip =
+>   `mismatch`/`match`/`no date`, kind tile = IMG/VID/FILE, history route
+>   arrow = `->`. Verified with the bundled Roboto cmap: zero missing
+>   glyphs left in `androidui/app.py` / `androidui/flow.py` (em dash,
+>   middle dot, ellipsis, curly quotes, `×` are covered).
+> - **Verification:** py_compile + pyflakes clean; updated N3 history
+>   smoke (20 checks) passes; new stubbed-Kivy glyph/ANR smoke (9 checks:
+>   no AsyncImage import, plain-word picker/files chrome, row badge +
+>   `[x]`/`[ ]` toggle, zero missing-glyph chars, media_badge mapping).
+> - Rebuilt APK dispatched from `main` to replace the v1.6.0 APK asset
+>   (same stable keystore; upgrades in place from the user's v1.5.0).
+
+> **STATUS UPDATE (2026-12-27, earlier): N4 — v1.6.0 RELEASED.**
 > - Tag `v1.6.0` at `e0bab1f`; release
 >   https://github.com/Preetthee/md_studio/releases/tag/v1.6.0.
 >   Rust crate bumped 1.5.0 → 1.6.0, rebuilt locally (`--scan-cli` smoke

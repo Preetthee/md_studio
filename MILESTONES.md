@@ -161,6 +161,21 @@ the APK and desktop assets stop riding on v1.5.0.
     `mdstudio-1.6.0-arm64-v8a-debug.apk` (32,574,717).
   - On-device checks (N1/N2/N3 acceptance lists) remain user-side.
 
+### Post-N4 Android fix (2026-12-28, user report from v1.5.0 APK)
+
+- **Tofu glyphs:** Kivy's bundled Roboto lacks `← → ⚙ ⚠ ✓` and emoji;
+  replaced all UI symbols with plain words/ASCII (`Up`/`Back`,
+  `Settings`, `[x]`/`[ ]`, `mismatch`/`match`/`no date`, `IMG`/`VID`/
+  `FILE`, history route `->`). Verified against the bundled font cmap:
+  no missing glyphs remain in `androidui/app.py` or `flow.py`.
+- **ANR ("MD Studio isn't responding"):** removed full-resolution
+  `AsyncImage` thumbnails that decoded/uploaded original photos on the UI
+  thread when opening a folder; media tile is now an instant ASCII badge.
+  Sentry had no error event (ANR is not a Python exception); logs showed
+  the user on release 1.5.0 and the session ending at AsyncImage load.
+- Verified: py_compile + pyflakes; N3 history smoke (20 checks); new
+  glyph/ANR smoke (9 checks). APK rebuilt from `main` onto v1.6.0 asset.
+
 ### N5 — Optional, decide after N4
 
 - Play Store listing: needs a real release keystore (separate from the
