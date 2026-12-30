@@ -2,8 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Sentry crash reporting. -->
+    <!-- Sentry crash reporting (network state lets Sentry cache/retry
+         envelopes while offline instead of dropping them). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Optional "power mode": direct filesystem paths under shared storage.
          SAF (Storage Access Framework) is the primary, permission-minimal
          access path and needs no storage permission at all. -->
@@ -27,6 +29,12 @@
         android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.MDStudio">
+
+        <!-- Sentry is initialized manually in MdStudioApplication with the
+             baked BuildConfig DSN (no DSN in the manifest). -->
+        <meta-data
+            android:name="io.sentry.auto-init"
+            android:value="false" />
 
         <activity
             android:name=".MainActivity"

@@ -14,8 +14,9 @@ android {
         targetSdk = 36
         // The old buildozer APK reported versionCode 102410601; this starts
         // the native rewrite well above it so the new app installs in place
-        // over v1.6.1 when signed with the same stable keystore.
-        versionCode = 200000000
+        // over v1.6.1 when signed with the same stable keystore. The last
+        // digit is bumped for the Android 7/8 (API 24/25) desugaring fix.
+        versionCode = 200000001
         versionName = "2.0.0"
 
         vectorDrawables { useSupportLibrary = true }
@@ -55,6 +56,9 @@ android {
     }
 
     compileOptions {
+        // java.time is used throughout (core days, history, engines) and is
+        // only in the platform from API 26; desugaring keeps minSdk 24 working.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -94,6 +98,8 @@ dependencies {
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")

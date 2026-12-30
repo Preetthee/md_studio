@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.sentry.Sentry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -125,7 +126,12 @@ class MdStudioViewModel(app: Application) : AndroidViewModel(app) {
     private val saveMutex = Mutex()
 
     init {
-        val settings = settingsStore.load()
+        val settings = try {
+            settingsStore.load()
+        } catch (e: Exception) {
+            Sentry.captureException(e)
+            AppSettings()
+        }
         _state.update {
             it.copy(
                 settings = settings,
@@ -143,10 +149,16 @@ class MdStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun persistSettings() {
         viewModelScope.launch(Dispatchers.IO) {
-            saveMutex.withLock {
-                // Always write the latest in-memory settings so queued saves
-                // cannot clobber a newer value.
-                settingsStore.save(_state.value.settings)
+            try {
+                saveMutex.withLock {
+                    // Always write the latest in-memory settings so queued saves
+                    // cannot clobber a newer value.
+                    settingsStore.save(_state.value.settings)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Sentry.captureException(e)
             }
         }
     }
@@ -189,25 +201,33 @@ class MdStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshAccess() {
         viewModelScope.launch {
-            val probe = withContext(Dispatchers.IO) {
-                val allFiles = store.hasAllFilesAccess()
-                val legacy = store.needsLegacyStoragePermissions()
-                val snapshot = _state.value
-                val saf = snapshot.settings.recentFolders.any {
-                    it.kind == STORAGE_KIND_SAF && store.isAccessible(it)
+            val probe = try {
+                withContext(Dispatchers.IO) {
+                    val allFiles = store.hasAllFilesAccess()
+                    val legacy = store.needsLegacyStoragePermissions()
+                    val snapshot = _state.value
+                    val saf = snapshot.settings.recentFolders.any {
+                        it.kind == STORAGE_KIND_SAF && store.isAccessible(it)
+                    }
+                    val start = resolveStartLocation(allFiles)
+                    val location = when (snapshot.screen) {
+                        AppScreen.PICKER -> snapshot.picker.location
+                        AppScreen.FILES -> snapshot.files.location
+                        else -> null
+                    }
+                    val usable = when (snapshot.screen) {
+                        AppScreen.PICKER, AppScreen.FILES ->
+                            location != null && isLocationUsable(location, allFiles)
+                        else -> true
+                    }
+                    AccessProbe(allFiles, legacy, saf, start, usable)
                 }
-                val start = resolveStartLocation(allFiles)
-                val location = when (snapshot.screen) {
-                    AppScreen.PICKER -> snapshot.picker.location
-                    AppScreen.FILES -> snapshot.files.location
-                    else -> null
-                }
-                val usable = when (snapshot.screen) {
-                    AppScreen.PICKER, AppScreen.FILES ->
-                        location != null && isLocationUsable(location, allFiles)
-                    else -> true
-                }
-                AccessProbe(allFiles, legacy, saf, start, usable)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Sentry.captureException(e)
+                // Fall back to the access screen rather than crashing.
+                AccessProbe(false, false, false, null, false)
             }
             _state.update { s ->
                 s.copy(
@@ -247,19 +267,26 @@ class MdStudioViewModel(app: Application) : AndroidViewModel(app) {
     fun onTreePicked(uri: Uri?) {
         if (uri == null) return
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                val treePath = store.adoptTreeUri(uri) ?: return@withContext null
-                val root = store.treeRoot(treePath) ?: return@withContext null
-                val current = _state.value.settings
-                val allFiles = _state.value.access.allFilesGranted
-                val recents = rememberFolder(
-                    current.recentFolders,
-                    root,
-                    accessible = { isLocationUsable(it, allFiles) },
-                )
-                val updated = current.copy(recentFolders = recents)
-                settingsStore.save(updated)
-                updated to root
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    val treePath = store.adoptTreeUri(uri) ?: return@withContext null
+                    val root = store.treeRoot(treePath) ?: return@withContext null
+                    val current = _state.value.settings
+                    val allFiles = _state.value.access.allFilesGranted
+                    val recents = rememberFolder(
+                        current.recentFolders,
+                        root,
+                        accessible = { isLocationUsable(it, allFiles) },
+                    )
+                    val updated = current.copy(recentFolders = recents)
+                    settingsStore.save(updated)
+                    updated to root
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Sentry.captureException(e)
+                null
             }
             if (result == null) {
                 showToast("Couldn't get access to that folder. Try another one.")
@@ -291,15 +318,22 @@ class MdStudioViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         viewModelScope.launch {
-            val data = withContext(Dispatchers.IO) {
-                val subs = store.listSubfolders(location)
-                val quick = store.quickAccess(subs)
-                val canGoUp = store.goUp(location) != null
-                val snapshot = _state.value
-                val recents = snapshot.settings.recentFolders
-                    .filter { isLocationUsable(it, snapshot.access.allFilesGranted) }
-                    .map { loc -> FolderEntry(recentName(loc), loc) }
-                PickerData(subs, quick, recents, canGoUp)
+            val data = try {
+                withContext(Dispatchers.IO) {
+                    val subs = store.listSubfolders(location)
+                    val quick = store.quickAccess(subs)
+                    val canGoUp = store.goUp(location) != null
+                    val snapshot = _state.value
+                    val recents = snapshot.settings.recentFolders
+                        .filter { isLocationUsable(it, snapshot.access.allFilesGranted) }
+                        .map { loc -> FolderEntry(recentName(loc), loc) }
+                    PickerData(subs, quick, recents, canGoUp)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Sentry.captureException(e)
+                PickerData(emptyList(), emptyList(), emptyList(), false)
             }
             if (generation != pickerGeneration) return@launch
             _state.update { s ->
@@ -359,17 +393,24 @@ class MdStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openFolder(location: FolderLocation) {
         viewModelScope.launch {
-            val updated = withContext(Dispatchers.IO) {
-                val current = _state.value.settings
-                val allFiles = _state.value.access.allFilesGranted
-                val recents = rememberFolder(
-                    current.recentFolders,
-                    location,
-                    accessible = { isLocationUsable(it, allFiles) },
-                )
-                val settings = current.copy(recentFolders = recents)
-                settingsStore.save(settings)
-                settings
+            val updated = try {
+                withContext(Dispatchers.IO) {
+                    val current = _state.value.settings
+                    val allFiles = _state.value.access.allFilesGranted
+                    val recents = rememberFolder(
+                        current.recentFolders,
+                        location,
+                        accessible = { isLocationUsable(it, allFiles) },
+                    )
+                    val settings = current.copy(recentFolders = recents)
+                    settingsStore.save(settings)
+                    settings
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Sentry.captureException(e)
+                _state.value.settings
             }
             _state.update { s ->
                 s.copy(

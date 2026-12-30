@@ -13,11 +13,33 @@
 >   1.13.1, coil3 3.7.0 + coil-video, exifinterface 1.4.2, sentry-android
 >   8.54.0.
 > - **Package/version:** `org.preetthee.mdstudio`, versionCode
->   `200000000` (> v1.6.1's `102410601`), versionName `2.0.0`; signed with
+>   `200000001` (> v1.6.1's `102410601`; last digit bumped for the
+>   desugaring crash fix), versionName `2.0.0`; signed with
 >   the committed `mdstudio-debug.keystore` for both debug and release
 >   (cert SHA-256 `4e34b531…f96007`), so it installs in place over
 >   v1.6.1. Verified both APKs with `aapt2 dump badging` and
 >   `apksigner verify --print-certs`.
+> - **Crash fix (2026-12-30, Preetthee reported v2 crashing):** the first
+>   v2 build used `java.time` (`HistoryStore` formatter, `Metadata`,
+>   `Models`) with minSdk 24 but no desugaring, so it threw
+>   `NoClassDefFoundError` at startup on Android 7/8 (API 24/25). Enabled
+>   core library desugaring (`isCoreLibraryDesugaringEnabled = true`,
+>   `com.android.tools:desugar_jdk_libs:2.1.5`); lint `NewApi` errors
+>   dropped 67 → 0 (overall lint 0 errors / 25 warnings). Sentry hardened
+>   for debugging: manual init only (`io.sentry.auto-init=false`), wrapped
+>   in try/catch so telemetry cannot block startup, `isDebug` in debug
+>   builds, thread + stacktrace attachment, `ACCESS_NETWORK_STATE` added so
+>   envelopes cache/retry offline, and ViewModel I/O blocks now capture
+>   exceptions to Sentry and fall back safely instead of crashing.
+> - **Verification (Android emulators, 2026-12-30):** installed both
+>   APKs on API 24 (Android 7.0) and API 36 (Android 16). Cold start
+>   reaches the Access screen; on API 24 the release build also scanned
+>   `/sdcard/DCIM/Camera` in direct mode, detected a wrong EXIF date,
+>   wrote the fix and created the `.bak` backup, and the final debug APK
+>   upgraded in place over the earlier release build. Sentry delivery
+>   verified: "Envelope sent successfully", release
+>   `md-studio-android@2.0.0` appears in `md-studio-bi/md-studio-android`
+>   with sessions and crash-free 100% (no open issues).
 > - **Architecture:** single `MainActivity` + `MdStudioViewModel`
 >   (StateFlow/UDF), `MdStudioApp` root with screens Access / Picker /
 >   Files / Settings / History, `FileDetailSheet`, AlertDialogs for
@@ -48,19 +70,20 @@
 >   byte-for-byte. UI strings/flow mirrored from `androidui/app.py` and
 >   `androidui/flow.py`.
 > - **Build outputs (local, not release assets):**
->   `android/app/build/outputs/apk/debug/app-debug.apk` (25,166,163 bytes,
->   sha256 `0808b75f…a91d28`) and
->   `android/app/build/outputs/apk/release/app-release.apk` (17,995,539
->   bytes, sha256 `092ec5bf…54af7f`). Build with JDK 21 and
+>   `android/app/build/outputs/apk/debug/app-debug.apk` (25,892,352 bytes,
+>   sha256 `f1853a97…d1686564`) and
+>   `android/app/build/outputs/apk/release/app-release.apk` (18,143,175
+>   bytes, sha256 `d91d3fb8…a095ed1`). Build with JDK 21 and
 >   `.\gradlew.bat :app:assembleDebug` / `:app:assembleRelease` from
 >   `android/` (see `android/local.properties` for the local SDK path —
 >   ignored by git).
-> - **Pending:** on-device verification (no emulator/device was attached
->   here): N1/N2/N3-style checks on the new APK, real SAF provider
->   behavior, thumbnails, Sentry delivery, in-place upgrade over v1.6.1.
->   GitHub Actions for the Gradle build is **not** added yet; release/
->   deploy waits for Preetthee's explicit go-ahead after on-device
->   checks.
+> - **Pending:** Preetthee's real-device check of the fixed APK (N1):
+>   SAF folder picker/provider behavior, thumbnails, batch cancel/restore,
+>   settings/theme, in-place upgrade over v1.6.1 on the phone. Emulator
+>   smoke checks passed (API 24 + API 36 launch, direct-mode scan/fix/
+>   backup, Sentry delivery). GitHub Actions for the Gradle build is
+>   **not** added yet; release/deploy waits for Preetthee's explicit
+>   go-ahead after on-device checks.
 
 > **STATUS UPDATE (2026-12-30, earlier): v1.6.1 RELEASED** (Python desktop
 > scroll fix + Android glyph/ANR fixes).

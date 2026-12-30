@@ -51,14 +51,24 @@ are unaffected.
   lifecycle 2.11.1, activity-compose 1.13.1, coil3 3.7.0 + coil-video,
   exifinterface 1.4.2, sentry-android 8.54.0.
 - **Packaging/signing:** applicationId `org.preetthee.mdstudio`,
-  versionCode `200000000` (> v1.6.1's `102410601`), versionName `2.0.0`;
-  debug and release both signed with the committed
-  `mdstudio-debug.keystore` (cert SHA-256 `4e34b531…f96007`) for in-place
-  upgrade over v1.6.1. Verified with `aapt2 dump badging` and
-  `apksigner verify --print-certs`.
+  versionCode `200000001` (> v1.6.1's `102410601`; bumped for the
+  desugaring crash fix), versionName `2.0.0`; debug and release both
+  signed with the committed `mdstudio-debug.keystore`
+  (cert SHA-256 `4e34b531…f96007`) for in-place upgrade over v1.6.1.
+  Verified with `aapt2 dump badging` and `apksigner verify --print-certs`.
 - **Sentry:** DSN baked into `BuildConfig.SENTRY_DSN`, release
   `md-studio-android@<versionName>`, environment production/development,
-  traces 0.1 prod / 1.0 debug.
+  traces 0.1 prod / 1.0 debug. Manual init in `MdStudioApplication` only
+  (auto-init disabled), wrapped in try/catch, debug logging in debug
+  builds, thread + stacktrace attached, `ACCESS_NETWORK_STATE` declared,
+  ViewModel I/O failures captured and handled gracefully.
+- **Crash fix (2026-12-30):** Preetthee reported the first v2 APK
+  crashed. Cause: `java.time` used in `HistoryStore`/`Metadata`/`Models`
+  without core library desugaring, crashing at startup on Android 7/8
+  (API 24/25, `NoClassDefFoundError`). Fixed with
+  `isCoreLibraryDesugaringEnabled = true` +
+  `com.android.tools:desugar_jdk_libs:2.1.5`; lint `NewApi` 67 → 0
+  (0 errors total).
 - **UI/flow (`ui/`):** `MdStudioViewModel` state machine (screens Access,
   Picker, Files, Settings, History; restore/delete/clear-history dialogs;
   file detail sheet; snackbar toasts) mirroring `androidui/app.py` and
@@ -77,9 +87,18 @@ are unaffected.
   `DifferentialParityTest` (`MD_DIFF_CASES`) replays 46 Python-recorded
   fixtures with byte-exact match on reads, errors and writes. Debug +
   release APKs build (`android/app/build/outputs/apk/`).
-- **Not done yet:** on-device testing (no device/emulator attached during
-  implementation), CI workflow for the Gradle build, release publishing
-  (waits for Preetthee's go-ahead after on-device parity checks).
+- **Emulator verification (2026-12-30):** API 24 (Android 7.0) and API 36
+  (Android 16) cold-start both APKs to the Access screen; on API 24 the
+  release build scanned `/sdcard/DCIM/Camera` in direct mode, flagged a
+  wrong EXIF date, fixed it and wrote the `.bak` backup; the debug APK
+  upgraded in place over the earlier release build (versionCode
+  `200000001`). Sentry envelopes delivered (`Envelope sent successfully`)
+  and release `md-studio-android@2.0.0` now appears in
+  `md-studio-bi/md-studio-android` with 100% crash-free sessions.
+- **Not done yet:** real-device testing on Preetthee's phone (SAF picker,
+  thumbnails, batch cancel/restore, theme/settings, upgrade over v1.6.1),
+  CI workflow for the Gradle build, release publishing (waits for
+  Preetthee's go-ahead after on-device parity checks).
 
 ## Next milestones (planned 2026-12-27, Preetthee-approved ordering)
 
