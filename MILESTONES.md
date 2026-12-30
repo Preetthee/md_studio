@@ -37,6 +37,50 @@
 | S1 — Sentry crash reporting | Preetthee request 2026-12-27 | `utils/telemetry.py`, `config.py`, `main.py`, `androidui/app.py`, `ui/main_window.py`, `buildozer.spec`, `requirements.txt` | **Implemented — verified by test error** |
 | N3 — Android history viewer | Preetthee plan 2026-12-27 | `androidui/app.py`, `androidui/flow.py` | **Implemented — awaiting on-device acceptance** |
 
+## Phase H - Native Android v2 rewrite (Kotlin + Jetpack Compose, implemented 2026-12-30; on-device verification pending)
+
+Preetthee requested a native Android rewrite of MD Studio in Kotlin +
+Jetpack Compose (Material 3 Expressive) as v2.0.0 with feature parity to
+the Kivy v1.6.1 app. Lives in `android/`; Kivy `androidui/` and
+`buildozer.spec` stay until parity is verified; Python/Rust desktop builds
+are unaffected.
+
+- **Toolchain:** Gradle 9.7.1, AGP 9.5.3 (built-in Kotlin, no Kotlin
+  Android plugin), Compose compiler plugin 2.5.0, compileSdk 37.1,
+  targetSdk 36, minSdk 24, Compose BOM 2026.12.00 (Material3 1.5.0),
+  lifecycle 2.11.1, activity-compose 1.13.1, coil3 3.7.0 + coil-video,
+  exifinterface 1.4.2, sentry-android 8.54.0.
+- **Packaging/signing:** applicationId `org.preetthee.mdstudio`,
+  versionCode `200000000` (> v1.6.1's `102410601`), versionName `2.0.0`;
+  debug and release both signed with the committed
+  `mdstudio-debug.keystore` (cert SHA-256 `4e34b531…f96007`) for in-place
+  upgrade over v1.6.1. Verified with `aapt2 dump badging` and
+  `apksigner verify --print-certs`.
+- **Sentry:** DSN baked into `BuildConfig.SENTRY_DSN`, release
+  `md-studio-android@<versionName>`, environment production/development,
+  traces 0.1 prod / 1.0 debug.
+- **UI/flow (`ui/`):** `MdStudioViewModel` state machine (screens Access,
+  Picker, Files, Settings, History; restore/delete/clear-history dialogs;
+  file detail sheet; snackbar toasts) mirroring `androidui/app.py` and
+  `androidui/flow.py` labels/statuses/back behavior. "Charcoal & Amber"
+  Material 3 Expressive theme, dark/light.
+- **Storage (`storage/`):** SAF folder picker primary (`OpenDocumentTree`
+  + persisted tree URI, `PfdRandomAccess` pread/pwrite/ftruncate) with
+  optional All-files access / legacy permissions for direct paths
+  (`FileRandomAccess`, direct mtime/ctime). `.bak` backup/restore/delete
+  and direct-only media rescan.
+- **Engine (`engine/`, `core/`):** Kotlin port of the Python built-in
+  engine: TIFF/EXIF, JPEG, PNG (eXIf/tEXt/iTXt/zTXt), HEIC/HEIF, MP4/MOV;
+  `BatchProcessor`, history and settings stores mirror Python behavior.
+- **Verification:** 42 JVM unit tests pass (Core 11, Processor 12, Data
+  Models 6, Engine 12, Differential 1); optional
+  `DifferentialParityTest` (`MD_DIFF_CASES`) replays 46 Python-recorded
+  fixtures with byte-exact match on reads, errors and writes. Debug +
+  release APKs build (`android/app/build/outputs/apk/`).
+- **Not done yet:** on-device testing (no device/emulator attached during
+  implementation), CI workflow for the Gradle build, release publishing
+  (waits for Preetthee's go-ahead after on-device parity checks).
+
 ## Next milestones (planned 2026-12-27, Preetthee-approved ordering)
 
 > Sequencing rationale: the Android overhaul is on-device unverified, so its

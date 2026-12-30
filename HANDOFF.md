@@ -1,6 +1,68 @@
 # MD Studio — Session Handoff (2026-12-23)
 
-> **STATUS UPDATE (2026-12-30, latest): v1.6.1 RELEASED** (Python desktop
+> **STATUS UPDATE (2026-12-30, latest): Android v2 native rewrite
+> (Kotlin + Jetpack Compose) built, NOT released.** Preetthee asked for the
+> Android app to be rewritten in Kotlin + Jetpack Compose (Material 3
+> Expressive) as v2.0.0 with feature parity to Kivy v1.6.1. The Kivy app
+> (`androidui/`, `buildozer.spec`) stays in place and the Python/Rust
+> desktop builds are untouched.
+> - **New project `android/`** (self-contained Gradle build, not wired into
+>   CI yet): Gradle 9.7.1, AGP 9.5.3 (built-in Kotlin), Compose compiler
+>   plugin 2.5.0, compileSdk 37.1, targetSdk 36, minSdk 24, Compose BOM
+>   2026.12.00 (Material3 1.5.0), lifecycle 2.11.1, activity-compose
+>   1.13.1, coil3 3.7.0 + coil-video, exifinterface 1.4.2, sentry-android
+>   8.54.0.
+> - **Package/version:** `org.preetthee.mdstudio`, versionCode
+>   `200000000` (> v1.6.1's `102410601`), versionName `2.0.0`; signed with
+>   the committed `mdstudio-debug.keystore` for both debug and release
+>   (cert SHA-256 `4e34b531…f96007`), so it installs in place over
+>   v1.6.1. Verified both APKs with `aapt2 dump badging` and
+>   `apksigner verify --print-certs`.
+> - **Architecture:** single `MainActivity` + `MdStudioViewModel`
+>   (StateFlow/UDF), `MdStudioApp` root with screens Access / Picker /
+>   Files / Settings / History, `FileDetailSheet`, AlertDialogs for
+>   restore/delete/clear-history, Snackbar toasts. Theme "Charcoal &
+>   Amber" via `MaterialExpressiveTheme` + `LocalMdColors`. Sentry DSN
+>   baked in `BuildConfig.SENTRY_DSN`, release
+>   `md-studio-android@2.0.0`, traces 0.1 prod / 1.0 debug.
+> - **Storage:** SAF folder picker (`OpenDocumentTree` + persisted URI) as
+>   the primary path; optional All-files access (`MANAGE_EXTERNAL_STORAGE`
+>   / legacy runtime permissions) for direct paths. `FileStore` provides
+>   in-place random access (`PfdRandomAccess` via pread/pwrite/ftruncate;
+>   `FileRandomAccess` for direct paths), sibling `.bak` creation/restore
+>   /delete, and media rescan in direct mode only.
+> - **Engine port:** `engine/` reimplements the Python built-in engine in
+>   Kotlin — TIFF/EXIF (`TiffCore`), JPEG (`JpegExif`), PNG (`PngExif`,
+>   eXIf/tEXt/iTXt/zTXt with zlib), HEIC (`HeicContainer`/`HeicExif`),
+>   MP4/MOV (`VideoEngine`). Fixed a real bug ported into
+>   `TiffCore.serializeTiff` (sub-IFD pointer count written as u16 instead
+>   of u32).
+> - **Parity evidence:** 42 JVM unit tests pass
+>   (`:app:testDebugUnitTest` with `MD_DIFF_CASES` set): CoreTest 11,
+>   ProcessorTest 12, DataModelsTest 6, EngineTest 12,
+>   DifferentialParityTest 1. The differential test
+>   (`DifferentialParityTest.kt`, enabled by env
+>   `MD_DIFF_CASES=<cases.json>`; skipped when unset) replays 46
+>   Python-recorded fixtures (JPEG/PNG/HEIC/MP4 read maps, error lists and
+>   byte-exact post-op outputs) through the Kotlin engine — all 46 match
+>   byte-for-byte. UI strings/flow mirrored from `androidui/app.py` and
+>   `androidui/flow.py`.
+> - **Build outputs (local, not release assets):**
+>   `android/app/build/outputs/apk/debug/app-debug.apk` (25,166,163 bytes,
+>   sha256 `0808b75f…a91d28`) and
+>   `android/app/build/outputs/apk/release/app-release.apk` (17,995,539
+>   bytes, sha256 `092ec5bf…54af7f`). Build with JDK 21 and
+>   `.\gradlew.bat :app:assembleDebug` / `:app:assembleRelease` from
+>   `android/` (see `android/local.properties` for the local SDK path —
+>   ignored by git).
+> - **Pending:** on-device verification (no emulator/device was attached
+>   here): N1/N2/N3-style checks on the new APK, real SAF provider
+>   behavior, thumbnails, Sentry delivery, in-place upgrade over v1.6.1.
+>   GitHub Actions for the Gradle build is **not** added yet; release/
+>   deploy waits for Preetthee's explicit go-ahead after on-device
+>   checks.
+
+> **STATUS UPDATE (2026-12-30, earlier): v1.6.1 RELEASED** (Python desktop
 > scroll fix + Android glyph/ANR fixes).
 > - Tag `v1.6.1` at `81fec32`; release
 >   https://github.com/Preetthee/md_studio/releases/tag/v1.6.1.
