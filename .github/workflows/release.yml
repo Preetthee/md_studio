@@ -104,9 +104,14 @@ jobs:
 
           $changelog
 
+          ## Desktop (Python)
+
+          - File Explorer: fixed mouse-wheel scrolling on 125%+ display scaling showing large blank space below the list; list and grid views now scroll one row per notch and stop flush at the last item. Rows now fill the full list width and align with the column headers.
+
           ## Android
 
-          - New Material-style UI: media tiles and thumbnails, search, filter chips, selection shortcuts, per-file detail popups, quick-access and recent folders, Settings (theme, scan and backup defaults, engine) and the new History screen (finished batches and backup restores).
+          - Material-style UI: media tiles with fast ASCII kind badges (IMG / VID / FILE; full-resolution thumbnails were removed to fix a freeze when opening folders), search, filter chips, selection shortcuts, per-file detail popups, quick-access and recent folders, Settings (theme, scan and backup defaults, engine) and the History screen (finished batches and backup restores).
+          - Plain-word/ASCII controls and labels: no missing-glyph boxes on the bundled Kivy font.
           - Sentry crash reporting is built in: errors are reported to the md-studio-android project automatically, including stack traces, logs and traces.
           - APKs are signed with MD Studio's stable key. If installing over an older APK fails with "App not installed as package conflicts with an existing package", uninstall MD Studio once: this and all later upgrades then install in place.
 
