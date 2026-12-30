@@ -1,6 +1,34 @@
 # MD Studio — Session Handoff (2026-12-23)
 
-> **STATUS UPDATE (2026-12-28, latest): Android fix — missing-glyph tofu
+> **STATUS UPDATE (2026-12-30, latest): Python desktop scroll-wheel
+> blank-space fix.** (User report: "The scroll wheel creates additional
+> space in the python build one.")
+> - **Root cause:** `ui/file_browser.py`'s virtualized list/grid mixed raw
+>   Tk canvas coordinates (`scrollregion`, `canvasy()` and the render-slice
+>   maths using `ROW_HEIGHT`/tile constants) with CustomTkinter's DPI
+>   scaling. On 125%/150%+ Windows displays CTk scales row/tile sizes and
+>   `.place()` x/y offsets, so rows landed at 1.x their logical offset while
+>   the scrollregion stayed unscaled — wheel scrolling left large blank
+>   space and clipped items. At 100% the CTk frames also shrank to their
+>   labels' requested size (323×28 instead of full width×34), misaligning
+>   rows from the column headers.
+> - **Fix (`ui/file_browser.py`):** list/grid geometry, scrollregion,
+>   virtualized slice bounds, grid column count and wheel step all use the
+>   widget scaling factor now; rows/tiles call `pack_propagate(False)` and
+>   rows use `relwidth=1.0` so they keep full width/height; canvas
+>   `yscrollincrement=1` with a pixel wheel step (one list row / grid tile
+>   row per notch, delta/120 notches) so Tk clamps exactly at the last item.
+> - **Verification:** py_compile + pyflakes clean; Tk harness
+>   (`%TEMP%\opencode\fb_scroll_check.py`) PASS at widget scales
+>   1.0 / 1.25 / 1.5 / 1.75 / 2.0 for list and grid: row/tile sizes,
+>   full-width rows, wheel to bottom with last item flush (no blank gap),
+>   top clamp, resize; 150% screenshots show aligned columns and no blank
+>   space.
+> - Not rebuilt/released yet: the v1.6.0 desktop assets still contain the
+>   old Python UI. Rebuild Windows/macOS assets or cut v1.6.1 only on
+>   Preetthee's go-ahead.
+
+> **STATUS UPDATE (2026-12-28, earlier): Android fix — missing-glyph tofu
 > icons + "isn't responding" ANR.** (User report + screenshots.)
 > - **Sentry check:** no Android error/exception exists. The project only
 >   has the earlier resolved desktop test error. App logs show the user was

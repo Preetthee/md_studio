@@ -401,24 +401,51 @@ class FileBrowser(ctk.CTkFrame):
 
     # --- virtualization ------------------------------------------------------
 
+    def _scaling(self) -> float:
+        """Current CustomTkinter widget scaling (DPI) factor.
+
+        CTk scales widget sizes and `.place()` x/y offsets, but the raw
+        tk.Canvas scrollregion and virtualization math are in physical
+        pixels. Mixing the two made rows land at 1.x their logical offset
+        on high-DPI displays, leaving blank space when scrolling.
+        """
+        tracker = getattr(ctk, "ScalingTracker", None)
+        if tracker is None:
+            return 1.0
+        try:
+            scaling = float(tracker.get_widget_scaling(self))
+        except Exception:
+            return 1.0
+        return scaling if scaling > 0 else 1.0
+
     def _grid_columns(self) -> int:
-        width = self.list_canvas.winfo_width()
-        return max(1, (width + TILE_GAP) // (TILE_WIDTH + TILE_GAP))
+        logical_width = self.list_canvas.winfo_width() / self._scaling()
+        return max(1, (max(1, int(logical_width)) + TILE_GAP)
+                   // (TILE_WIDTH + TILE_GAP))
 
     def _update_scroll_region(self):
+        scaling = self._scaling()
         width = max(1, self.list_canvas.winfo_width())
         if self.view_mode == "grid" and self.files:
             cols = self._grid_columns()
             rows = math.ceil(len(self.files) / cols)
-            height = max(1, rows * (TILE_HEIGHT + TILE_GAP))
+            height = rows * (TILE_HEIGHT + TILE_GAP) * scaling
         else:
-            height = max(1, len(self.files) * ROW_HEIGHT)
+            height = len(self.files) * ROW_HEIGHT * scaling
+        height = max(1, int(math.ceil(height)))
         try:
-            self.list_canvas.configure(scrollregion=(0, 0, width, height))
+            self.list_canvas.configure(
+                scrollregion=(0, 0, width, height),
+                # Unit = 1px so yview_scroll clamps exactly at the bottom;
+                # larger increments let Tk overshoot the last row.
+                yscrollincrement=1,
+            )
             # The canvas window frame clips its children: a frame left at
             # its natural size (200px) hides every row/tile placed below it.
-            # Force the item to the full content height so nothing clips.
-            self.list_canvas.itemconfigure(self._window_id, height=height)
+            # Force the item to the full content size so nothing clips.
+            self.list_canvas.itemconfigure(
+                self._window_id, width=width, height=height,
+            )
         except tk.TclError:
             pass
 
@@ -444,11 +471,22 @@ class FileBrowser(ctk.CTkFrame):
     def _on_wheel(self, event):
         if getattr(event, "num", 0) == 4:
             direction = -1
+            steps = 1
         elif getattr(event, "num", 0) == 5:
             direction = 1
+            steps = 1
         else:
             direction = -1 if event.delta > 0 else 1
-        self.list_canvas.yview_scroll(direction, "units")
+            steps = max(1, abs(int(event.delta)) // 120)
+        scaling = self._scaling()
+        if self.view_mode == "grid":
+            step = (TILE_HEIGHT + TILE_GAP) * scaling
+        else:
+            step = ROW_HEIGHT * scaling
+        # yscrollincrement is 1px, so "units" are pixels.
+        self.list_canvas.yview_scroll(
+            direction * steps * max(1, int(round(step))), "units",
+        )
 
     def _refresh_view(self):
         """Create/destroy widgets for the visible slice of the active mode."""
@@ -469,11 +507,12 @@ class FileBrowser(ctk.CTkFrame):
         if total == 0:
             return
 
+        stride = ROW_HEIGHT * self._scaling()
         ytop = self.list_canvas.canvasy(0)
         ybot = self.list_canvas.canvasy(canvas_height)
 
-        start = max(0, int(ytop // ROW_HEIGHT) - ROW_OVERSCAN)
-        end = min(total, int(ybot // ROW_HEIGHT) + 1 + ROW_OVERSCAN)
+        start = max(0, int(ytop // stride) - ROW_OVERSCAN)
+        end = min(total, int(ybot // stride) + 1 + ROW_OVERSCAN)
 
         if (start, end) == self._render_range:
             return
@@ -482,10 +521,9 @@ class FileBrowser(ctk.CTkFrame):
         for index in [i for i in self._visible_rows if i < start or i >= end]:
             self._visible_rows.pop(index).destroy()
 
-        width = max(1, self.list_canvas.winfo_width())
         for index in range(start, end):
             if index not in self._visible_rows:
-                self._visible_rows[index] = self._create_row(index, width)
+                self._visible_rows[index] = self._create_row(index)
 
         self._render_range = (start, end)
 
@@ -501,7 +539,7 @@ class FileBrowser(ctk.CTkFrame):
             return
 
         cols = self._grid_columns()
-        stride = TILE_HEIGHT + TILE_GAP
+        stride = (TILE_HEIGHT + TILE_GAP) * self._scaling()
         total_rows = math.ceil(total / cols)
 
         ytop = self.list_canvas.canvasy(0)
@@ -527,21 +565,25 @@ class FileBrowser(ctk.CTkFrame):
 
         self._grid_range = (start, end)
 
-    def _create_row(self, index: int, width: int) -> ctk.CTkFrame:
+    def _create_row(self, index: int) -> ctk.CTkFrame:
         info = self.files[index]
         selected = (
             self.selected_file is not None
             and self.selected_file.path == info.path
         )
         # CTk widgets take width/height in the constructor, not in place().
+        # Disable pack propagation so the frame keeps its configured height
+        # instead of shrinking to the labels' requested size; relwidth fills
+        # the canvas window regardless of DPI scaling.
         row = ctk.CTkFrame(
             self.list_window,
             fg_color=PALETTE["border"] if selected else "transparent",
             corner_radius=8,
-            width=width,
+            width=1,
             height=ROW_HEIGHT,
         )
-        row.place(x=0, y=index * ROW_HEIGHT)
+        row.pack_propagate(False)
+        row.place(x=0, y=index * ROW_HEIGHT, relwidth=1.0)
 
         icon_widget = None
         icon = load_icon(
@@ -601,6 +643,7 @@ class FileBrowser(ctk.CTkFrame):
             width=TILE_WIDTH,
             height=TILE_HEIGHT,
         )
+        tile.pack_propagate(False)
         tile.place(
             x=col * (TILE_WIDTH + TILE_GAP),
             y=row_index * (TILE_HEIGHT + TILE_GAP),

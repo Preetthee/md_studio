@@ -179,6 +179,25 @@ the APK and desktop assets stop riding on v1.5.0.
   `579F8073F17C26D1A6547F4E579C096AE6AFAB6FDB35F4AF069F622A65665C3D`);
   pyc contents + stable-keystore signature verified.
 
+### Post-N4 Python desktop fix (2026-12-30, user report)
+
+- **Scroll-wheel blank space:** `ui/file_browser.py` mixed unscaled Tk
+  canvas coordinates (`scrollregion`, `canvasy()`, `ROW_HEIGHT` slice
+  maths) with CustomTkinter DPI-scaled widget sizes/`place()` offsets.
+  On 125–200% displays rows landed past the scrollregion so wheel
+  scrolling showed large empty space; at 100% CTk frames also shrank to
+  their labels (323×28) instead of full width, misaligning columns.
+- **Fix:** scaling-aware list/grid geometry, scrollregion, slice bounds,
+  grid column count and wheel step (one list row / grid tile row per
+  notch, delta/120); `pack_propagate(False)` + row `relwidth=1.0`;
+  `yscrollincrement=1` so `yview_scroll` clamps exactly at the last item.
+- **Verified:** py_compile + pyflakes; Tk harness passes at widget scales
+  1.0 / 1.25 / 1.5 / 1.75 / 2.0 in list + grid (row/tile sizes,
+  full-width rows, bottom flush with last item, top clamp, resize);
+  150% screenshots show aligned columns and no blank space. Desktop
+  v1.6.0 assets still ship the pre-fix UI; rebuild/release waits on
+  Preetthee.
+
 ### N5 — Optional, decide after N4
 
 - Play Store listing: needs a real release keystore (separate from the
