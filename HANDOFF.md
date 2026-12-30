@@ -1,6 +1,45 @@
 # MD Studio — Session Handoff (2026-12-23)
 
-> **STATUS UPDATE (2026-12-30, latest): Python desktop scroll-wheel
+> **STATUS UPDATE (2026-12-30, latest): v1.6.1 RELEASED** (Python desktop
+> scroll fix + Android glyph/ANR fixes).
+> - Tag `v1.6.1` at `81fec32`; release
+>   https://github.com/Preetthee/md_studio/releases/tag/v1.6.1.
+>   Contains `340861f` (desktop scroll/DPI fix), `4a2ebb7` + `bad0949`
+>   (Android glyph/ANR fix), and `81fec32` (Rust crate bump 1.6.0 → 1.6.1
+>   + release notes).
+> - Release notes updated: new **Desktop (Python)** section documents the
+>   scroll-wheel/DPI blank-space and full-width row fix; **Android**
+>   section now describes ASCII kind badges (no full-resolution
+>   thumbnails), plain-word controls, History, Sentry, and stable signing
+>   instead of the removed thumbnails.
+> - Rust 1.6.1 rebuilt locally (`cargo build --release`; `--scan-cli`
+>   smoke passed) and attached as `md_studio_rs-1.6.1-windows-x64.exe`
+>   (40,312,993 bytes, sha256
+>   `03199a50fb8e80837729f8f61d99e659558c7b293538275598ca499a42cbdf78`).
+> - Release CI run `52689331006` success (windows-build + macOS arm64 +
+>   macOS intel); Android CI run `52689501040` success. All six assets
+>   attached and verified:
+>   - `MD-Studio-Setup-1.6.1.exe` (18,195,828 bytes, sha256
+>     `78afad6d5b6566509b4f587b3b9e3c4d583b23417b9c76aab93faf5eabda077d`;
+>     ProductVersion `1.6.1`).
+>   - `MD-Studio-v1.6.1-windows-portable.zip` (23,420,713 bytes, sha256
+>     `9a3d603024ce3864ab241997ee75ba3f82b60d6b9f6a8f1c18ea89703542ab1e`;
+>     `MD Studio/version.txt` = `1.6.1`).
+>   - `MD-Studio-v1.6.1-macos-arm64.zip` (19,770,302 bytes, sha256
+>     `516c28fcbd124f93eb4f7febb5d94fbb518a3da1413fe40a4fb06ab70ae33c3b`)
+>     and `MD-Studio-v1.6.1-macos-intel.zip` (21,176,343 bytes, sha256
+>     `7c9d6c606ac6f1c8865bf68e0941855986992263e0512c8d91b5fa9f90259f72`);
+>     both contain `MD Studio/version.txt` = `1.6.1`.
+>   - `mdstudio-1.6.1-arm64-v8a-debug.apk` (32,574,717 bytes, sha256
+>     `ac2e875725ad40fb5618709537e0b0e1be0cf392e9ed103c7afba1dea93fd643`);
+>     manifest versionName `1.6.1` + `INTERNET`; no `AsyncImage`/
+>     `thumb_path`/`MEDIA_ICONS`, zero missing-glyph strings, History +
+>     ScrollView + Sentry present; v2/v3 signers match the committed
+>     keystore (cert SHA-256 `4e34b531…f96007`, installs in place over
+>     v1.6.0/v1.5.0).
+> - N1/N2/N3 on-device acceptance checks remain user-side.
+
+> **STATUS UPDATE (2026-12-30, earlier): Python desktop scroll-wheel
 > blank-space fix.** (User report: "The scroll wheel creates additional
 > space in the python build one.")
 > - **Root cause:** `ui/file_browser.py`'s virtualized list/grid mixed raw

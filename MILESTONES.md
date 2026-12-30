@@ -198,6 +198,37 @@ the APK and desktop assets stop riding on v1.5.0.
   v1.6.0 assets still ship the pre-fix UI; rebuild/release waits on
   Preetthee.
 
+### N6 — Cut v1.6.1 — RELEASED (2026-12-30)
+
+- **Tag `v1.6.1` at `81fec32`**, release
+  https://github.com/Preetthee/md_studio/releases/tag/v1.6.1. Includes
+  `340861f` (Python Explorer scroll/DPI fix), `4a2ebb7` + `bad0949`
+  (Android glyph/ANR fix), and `81fec32` (Rust crate 1.6.0 → 1.6.1 +
+  release notes).
+- **Release notes:** added Desktop (Python) section for the scroll-wheel/
+  full-width row fix; corrected Android section to ASCII kind badges (no
+  full-res thumbnails), plain-word controls, History, Sentry, stable
+  signing.
+- **CI:** Release run `52689331006` success (Windows + macOS arm64 +
+  intel); Android run `52689501040` success.
+- **Assets verified (all six):**
+  - `MD-Studio-Setup-1.6.1.exe` — 18,195,828 bytes, sha256
+    `78afad6d…077d`, ProductVersion `1.6.1`.
+  - `MD-Studio-v1.6.1-windows-portable.zip` — 23,420,713 bytes, sha256
+    `9a3d6030…ab1e`, `MD Studio/version.txt` = `1.6.1`.
+  - `MD-Studio-v1.6.1-macos-arm64.zip` — 19,770,302 bytes, sha256
+    `516c28fc…3c3b`, version.txt `1.6.1`.
+  - `MD-Studio-v1.6.1-macos-intel.zip` — 21,176,343 bytes, sha256
+    `7c9d6c60…9f72`, version.txt `1.6.1`.
+  - `md_studio_rs-1.6.1-windows-x64.exe` — 40,312,993 bytes, sha256
+    `03199a50…cbdf78`; rebuilt locally from tag, `--scan-cli` smoke OK.
+  - `mdstudio-1.6.1-arm64-v8a-debug.apk` — 32,574,717 bytes, sha256
+    `ac2e8757…d643`; manifest versionName `1.6.1` + `INTERNET`, glyph/ANR
+    checks all pass (no AsyncImage/thumb_path/MEDIA_ICONS, zero missing
+    glyphs), History + ScrollView + Sentry present, v2/v3 signers match
+    committed keystore (`4e34b531…f96007`).
+- On-device acceptance for N1/N2/N3 remains user-side.
+
 ### N5 — Optional, decide after N4
 
 - Play Store listing: needs a real release keystore (separate from the
