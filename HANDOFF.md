@@ -1,6 +1,62 @@
 # MD Studio — Session Handoff (2026-12-23)
 
-> **STATUS UPDATE (2026-12-30, latest): Android v2 native rewrite
+> **STATUS UPDATE (2026-12-31, latest): Python desktop UI rebuilt
+> ("Charcoal & Amber" Material 3 Expressive), crash-proofed, and Windows
+> exe rebuilt (2.0.0, local only — NOT released).** Preetthee asked for
+> the Python desktop app (`main.py` + `ui/`, CustomTkinter) to match the
+> Kotlin/Jetpack Compose Android v2 look and be crash-proofed the same
+> way. `rust_app/`, `androidui/`, `buildozer.spec` and `android/` were
+> left untouched.
+> - **UI/design system:** `config.py` dark/light palettes gain Material 3
+>   tokens (surface roles, primary/secondary/tertiary/error, outline,
+>   warning colors) alongside all historical keys. New `ui/theme.py`
+>   centralizes typography, radii (8/12/18/22/28), cards, tonal buttons,
+>   chips, status dots, icon discs, option menus, switches, checkboxes,
+>   dividers and datetime formatting. Sidebar, window shell/status bar,
+>   Dashboard, File Explorer (list/grid + empty state), Metadata Preview,
+>   Metadata Editor/Monitor, History and scrollable Settings were all
+>   restyled. Fixed settings switches rendering in the wrong parent,
+>   light-mode root/card background seams, and the Explorer empty state
+>   being clipped on the initial page.
+> - **Crash-proofing:** `main.py` initializes logging/Sentry first, then
+>   installs main- and worker-thread exception hooks
+>   (`telemetry.install_exception_hooks`). Startup/main-loop failures log,
+>   capture to Sentry, flush, show a native `MessageBoxW` (Tk fallback),
+>   and exit 1; telemetry is always flushed on exit. Scan/thumbnail/
+>   metadata workers, queue polls, event handlers and callbacks are
+>   guarded across every panel; processor crashes end the batch cleanly as
+>   a failed job; malformed `history.json`/`settings.json` entries are
+>   tolerated; each page in `MainWindow.build_pages` falls back to an
+>   in-place "Section unavailable" card with Reload instead of taking the
+>   app down. Media I/O stays off the Tk main thread.
+> - **Sentry verified:** source events deliver as
+>   `md-studio-desktop@dev` (`component=desktop`, environment
+>   development); a deliberate startup-failure probe against a copy of the
+>   frozen exe delivered `md-studio-desktop@2.0.0` (`component=desktop`,
+>   environment production, platform win32). Both land in the shared
+>   project `md-studio-bi/md-studio-android` (the baked DSN's project;
+>   desktop vs Android is separated by release prefix and `component`
+>   tag). Synthetic verification issues were resolved.
+> - **Verification:** `compileall` + `pyflakes` clean; source GUI smoke
+>   across all pages, grid/list toggle, malformed history/settings,
+>   light/dark rebuild, page-build fallback and error paths; real ExifTool
+>   batch on temp JPG copies (2 files completed, metadata verified,
+>   `.bak` backups created, History entry recorded) plus a synthetic
+>   processor crash; thread/main/startup exception hook tests. Android v2
+>   work untouched (`ef69f38`).
+> - **Exe build (local, gitignored, not released):**
+>   `powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
+>   -Version 2.0.0` → `dist/MD Studio/MD Studio.exe` (7,145,945 bytes,
+>   sha256 `7934d0c1…e0dd9d`) with `version.txt` = `2.0.0`, bundled
+>   `_internal/assets` and `_internal/tools/exiftool.exe`. Frozen exe
+>   launched and screenshotted (ExifTool v13.64 connected), clean exit 0;
+>   fatal-startup probe showed the native dialog, exited 1, and reported
+>   to Sentry.
+> - **Not done yet:** publishing the desktop 2.0.0 exe (waits for
+>   Preetthee's explicit go-ahead), refreshing README screenshots to the
+>   new UI, and real-device Android testing noted below.
+
+> **STATUS UPDATE (2026-12-30): Android v2 native rewrite
 > (Kotlin + Jetpack Compose) built, NOT released.** Preetthee asked for the
 > Android app to be rewritten in Kotlin + Jetpack Compose (Material 3
 > Expressive) as v2.0.0 with feature parity to Kivy v1.6.1. The Kivy app

@@ -112,16 +112,19 @@ ICON_FILES = {
 ICONS = {name: str(ASSETS_DIR / filename) for name, filename in ICON_FILES.items()}
 
 # --- Color palette ---------------------------------------------------------
-# Dark theme: "Charcoal & Amber" (Preetthee-approved, C4). Neutral charcoal
-# greys keep photo colors unbiased; amber is the single accent, in the
-# spirit of DaVinci Resolve. The light theme mirrors the same semantic
-# roles with adjusted contrast (warm neutrals, darker amber). Keys are
-# identical in both.
+# Dark theme: "Charcoal & Amber" (Preetthee-approved, C4), extended for the
+# Material 3 Expressive desktop redesign to carry the same tonal roles as
+# android/.../ui/theme/Theme.kt. Neutral charcoal greys keep photo colors
+# unbiased; amber is the single accent, in the spirit of DaVinci Resolve.
+# The light theme mirrors the same semantic roles with adjusted contrast.
+# Keys are identical in both palettes; the first block keeps the historical
+# names used across the codebase, the second adds the Material 3 tokens.
 DARK_PALETTE = {
-    "bg": "#17181c",           # window background
-    "sidebar": "#101114",      # sidebar background
-    "card": "#212228",         # panel/card background
-    "border": "#32343d",       # subtle borders and dividers
+    # Historical semantic names (kept so existing panels keep working).
+    "bg": "#17181c",           # window background (surface)
+    "sidebar": "#101114",      # sidebar background (surfaceContainerLowest)
+    "card": "#212228",         # panel/card background (surfaceContainerLow)
+    "border": "#32343d",       # subtle borders and dividers (outlineVariant)
     "accent": "#f0a500",       # primary amber accent
     "accent_hover": "#cf8e00", # darker amber for hover states
     "on_accent": "#161719",    # text drawn on top of the accent
@@ -131,6 +134,32 @@ DARK_PALETTE = {
     "yellow": "#f5c542",
     "red": "#ef6a5f",
     "warn_bg": "#3a3014",      # row highlight for timestamp mismatches
+    # Material 3 Expressive tonal tokens (mirror Theme.kt DarkColors).
+    "surface": "#17181c",
+    "surface_lowest": "#101114",
+    "surface_low": "#212228",
+    "surface_high": "#272931",
+    "surface_highest": "#2f313a",
+    "outline": "#3c3e49",
+    "outline_variant": "#32343d",
+    "primary": "#f0a500",
+    "on_primary": "#161719",
+    "primary_hover": "#cf8e00",
+    "primary_container": "#4a3500",
+    "on_primary_container": "#ffdf9e",
+    "secondary": "#d8c39a",
+    "on_secondary": "#2c2110",
+    "secondary_container": "#3a3014",
+    "on_secondary_container": "#ffe2a6",
+    "tertiary": "#43d17c",
+    "on_tertiary": "#07210f",
+    "tertiary_container": "#17452a",
+    "on_tertiary_container": "#b6f2cd",
+    "error": "#ef6a5f",
+    "on_error": "#2b0a07",
+    "error_container": "#5c1f1a",
+    "on_error_container": "#ffdad5",
+    "warn_border": "#6b561f",
 }
 
 LIGHT_PALETTE = {
@@ -147,6 +176,32 @@ LIGHT_PALETTE = {
     "yellow": "#a16207",
     "red": "#b91c1c",
     "warn_bg": "#fdf3d0",
+    # Material 3 Expressive tonal tokens (mirror Theme.kt LightColors).
+    "surface": "#f7f5f1",
+    "surface_lowest": "#ffffff",
+    "surface_low": "#ffffff",
+    "surface_high": "#f0ece4",
+    "surface_highest": "#e9e5de",
+    "outline": "#bcb4a8",
+    "outline_variant": "#d8d2c9",
+    "primary": "#b45309",
+    "on_primary": "#ffffff",
+    "primary_hover": "#92400e",
+    "primary_container": "#fbe3b5",
+    "on_primary_container": "#3a2500",
+    "secondary": "#6d5a3a",
+    "on_secondary": "#ffffff",
+    "secondary_container": "#efe3ce",
+    "on_secondary_container": "#2a1e0b",
+    "tertiary": "#15803d",
+    "on_tertiary": "#ffffff",
+    "tertiary_container": "#cdefd7",
+    "on_tertiary_container": "#073018",
+    "error": "#b91c1c",
+    "on_error": "#ffffff",
+    "error_container": "#fee2e2",
+    "on_error_container": "#450a0a",
+    "warn_border": "#e2c56b",
 }
 
 PALETTES = {"dark": DARK_PALETTE, "light": LIGHT_PALETTE}

@@ -36,6 +36,7 @@
 | N2 — Rust grid view + thumbnails | Preetthee plan 2026-12-27 | `rust_app/*` | **Implemented — awaiting on-device acceptance** |
 | S1 — Sentry crash reporting | Preetthee request 2026-12-27 | `utils/telemetry.py`, `config.py`, `main.py`, `androidui/app.py`, `ui/main_window.py`, `buildozer.spec`, `requirements.txt` | **Implemented — verified by test error** |
 | N3 — Android history viewer | Preetthee plan 2026-12-27 | `androidui/app.py`, `androidui/flow.py` | **Implemented — awaiting on-device acceptance** |
+| P1 — Python desktop Charcoal & Amber UI + crash-proofing | Preetthee request 2026-12-31 | `config.py`, `main.py`, `ui/theme.py`, `ui/*`, `utils/telemetry.py`, `utils/logger.py`, `utils/settings.py`, `scripts/build_exe.ps1` | **Implemented — local exe 2.0.0 rebuilt, not released** |
 
 ## Phase H - Native Android v2 rewrite (Kotlin + Jetpack Compose, implemented 2026-12-30; on-device verification pending)
 
@@ -99,6 +100,60 @@ are unaffected.
   thumbnails, batch cancel/restore, theme/settings, upgrade over v1.6.1),
   CI workflow for the Gradle build, release publishing (waits for
   Preetthee's go-ahead after on-device parity checks).
+
+## Phase P1 - Python desktop "Charcoal & Amber" UI + crash-proofing (implemented 2026-12-31; local exe 2.0.0, not released)
+
+Preetthee asked for the Python desktop app (`main.py` + `ui/`,
+CustomTkinter — not the Rust app) to match the Kotlin/Jetpack Compose
+Android v2 look, be crash-proofed with Sentry reporting intact, and have
+its Windows exe rebuilt. `rust_app/`, `androidui/`, `buildozer.spec` and
+`android/` were left untouched.
+
+- **Theme/design system:** `config.py` dark/light palettes gain Material 3
+  tokens (surface roles, primary/secondary/tertiary/error, outline,
+  warning colors) while keeping every historical key; new `ui/theme.py`
+  provides shared typography, radii (8/12/18/22/28), cards, tonal buttons,
+  chips, status dots, icon discs, option menus, switches, checkboxes,
+  dividers and datetime formatting. Sidebar ("WORKSPACE" nav, amber active
+  pill), window shell/status bar (ExifTool status pill), Dashboard, File
+  Explorer (list/grid + empty state), Metadata Preview, Metadata
+  Editor/Monitor, History and scrollable Settings were all restyled. Fixed
+  Settings switches rendering in the wrong parent, light-mode root/card
+  background seams, and the Explorer empty state being clipped on the
+  initial page.
+- **Crash-proofing:** `main.py` sets up logging + Sentry first, installs
+  main- and worker-thread exception hooks
+  (`telemetry.install_exception_hooks`), catches startup/main-loop
+  failures (log, Sentry capture, flush, native `MessageBoxW` with Tk
+  fallback, exit 1) and always flushes telemetry on exit. Scan/thumbnail/
+  metadata workers, queue polls, event handlers and callbacks are guarded
+  across all panels; a processor crash ends the batch cleanly as a failed
+  job; malformed `history.json` / `settings.json` records are tolerated;
+  each page in `MainWindow.build_pages` falls back to an in-place "Section
+  unavailable" card with Reload instead of taking the app down. Media I/O
+  stays off the Tk main thread.
+- **Sentry:** source events verify `md-studio-desktop@dev`,
+  `component=desktop`, environment development; a deliberate
+  startup-failure probe on a copy of the frozen exe verified
+  `md-studio-desktop@2.0.0`, `component=desktop`, environment production,
+  platform win32. Both report to the shared DSN project
+  `md-studio-bi/md-studio-android` (separated by release prefix and
+  `component` tag). Verification issues were resolved afterwards.
+- **Verification:** `compileall` + `pyflakes` clean; source GUI smoke
+  across all pages, grid/list toggle, malformed history/settings,
+  light/dark rebuild, page-build fallback and callback error paths; real
+  ExifTool batch on temp JPG copies (2 files completed, metadata verified,
+  `.bak` backups created, History entry recorded) plus a synthetic
+  processor crash; thread/main/startup exception hook tests. Frozen exe
+  launched and screenshotted (ExifTool v13.64 connected), clean exit 0.
+- **Build output (local, gitignored, not released):**
+  `dist/MD Studio/MD Studio.exe` 7,145,945 bytes, sha256
+  `7934d0c1…e0dd9d`, `dist/MD Studio/version.txt` = `2.0.0`
+  (`scripts/build_exe.ps1 -Version 2.0.0`), with bundled
+  `_internal/assets` and `_internal/tools/exiftool.exe`.
+- **Not done yet:** publishing the desktop 2.0.0 exe (waits for
+  Preetthee's explicit go-ahead); README screenshots still show the prior
+  UI; real-device Android testing remains pending.
 
 ## Next milestones (planned 2026-12-27, Preetthee-approved ordering)
 

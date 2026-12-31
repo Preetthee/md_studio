@@ -71,9 +71,13 @@ setup_logging()
 def _read_history() -> list[dict]:
     try:
         data = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return []
+    if not isinstance(data, list):
+        return []
+    # A hand-edited or partially written history file must never crash the
+    # History/Dashboard pages: keep only well-formed job records.
+    return [item for item in data if isinstance(item, dict)]
 
 
 def _write_history(jobs: list[dict]) -> None:
@@ -82,7 +86,7 @@ def _write_history(jobs: list[dict]) -> None:
         HISTORY_PATH.write_text(
             json.dumps(jobs, indent=2), encoding="utf-8"
         )
-    except OSError as error:
+    except (OSError, TypeError, ValueError) as error:
         logger.warning("Could not save history: %s", error)
 
 
@@ -93,15 +97,21 @@ def record_result(job: dict) -> dict:
     counts, cancelled, elapsed, files. Returns the stored record with an
     id attached. Never raises.
     """
-    record = dict(job)
+    try:
+        record = dict(job) if isinstance(job, dict) else {}
+    except Exception:
+        record = {}
     record.setdefault("id", uuid.uuid4().hex[:8])
     record.setdefault(
         "finished", datetime.now().isoformat(timespec="seconds")
     )
-    jobs = _read_history()
-    jobs.append(record)
-    jobs = jobs[-MAX_JOBS:]
-    _write_history(jobs)
+    try:
+        jobs = _read_history()
+        jobs.append(record)
+        jobs = jobs[-MAX_JOBS:]
+        _write_history(jobs)
+    except Exception as error:
+        logger.warning("Could not store history record: %s", error)
     logger.info(
         "Batch recorded: %s -> %s, %s file(s), counts=%s cancelled=%s",
         record.get("source_tag"), record.get("destinations"),
@@ -137,10 +147,17 @@ def export_report(path, jobs: "list[dict] | None" = None) -> Path:
                "=" * 60, ""]
 
     for job in reversed(jobs):  # oldest first reads like a log
+        if not isinstance(job, dict):
+            continue
         lines.append(f"Job {job.get('id', '?')}  finished {job.get('finished', '?')}")
         lines.append(f"  Source:      {job.get('source_tag')}")
-        lines.append(f"  Destinations: {', '.join(job.get('destinations', []))}")
-        counts = job.get("counts", {})
+        destinations = job.get("destinations")
+        if not isinstance(destinations, (list, tuple)):
+            destinations = []
+        lines.append(f"  Destinations: {', '.join(map(str, destinations))}")
+        counts = job.get("counts")
+        if not isinstance(counts, dict):
+            counts = {}
         state = "cancelled" if job.get("cancelled") else "finished"
         lines.append(
             f"  Result:      {state} — {job.get('processed', 0)}/{job.get('total', 0)} "
@@ -148,7 +165,10 @@ def export_report(path, jobs: "list[dict] | None" = None) -> Path:
             f"{counts.get('failed', 0)} failed, {counts.get('skipped', 0)} skipped, "
             f"elapsed {job.get('elapsed', 0)}s"
         )
-        for name in job.get("files", []):
+        files = job.get("files")
+        if not isinstance(files, (list, tuple)):
+            files = []
+        for name in files:
             lines.append(f"    - {name}")
         lines.append("")
 

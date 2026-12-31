@@ -44,7 +44,8 @@ def load_settings() -> dict:
                     settings[key] = value
                 elif key == "recent_folders" and isinstance(value, list):
                     settings[key] = [str(item) for item in value if isinstance(item, str)]
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, TypeError,
+            ValueError):
         pass
     return settings
 
@@ -57,7 +58,7 @@ def save_settings(settings: dict) -> dict:
             current[key] = settings[key]
     try:
         SETTINGS_PATH.write_text(json.dumps(current, indent=2), encoding="utf-8")
-    except OSError:
+    except (OSError, TypeError, ValueError):
         # Unwritable location: keep running with in-memory values.
         pass
     return current

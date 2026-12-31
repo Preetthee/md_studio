@@ -19,12 +19,88 @@ setting that variable to an empty string.
 
 import os
 import sys
+import threading
+import traceback
 from pathlib import Path
 
 import config
 
 _attempted = False
 _active = False
+_hooks_installed = False
+
+
+def install_exception_hooks(component: str = "desktop") -> None:
+    """Report uncaught main-thread and worker-thread exceptions.
+
+    The desktop app runs windowed (no console), so an uncaught error in a
+    worker thread or the Tk main loop would otherwise vanish silently and
+    leave the UI half-dead. Both hooks write the traceback to the app log,
+    send the exception to Sentry when telemetry is active, flush while the
+    process is still alive, then print the traceback when a stderr exists.
+
+    Safe to call more than once; never raises into the caller.
+    """
+    global _hooks_installed
+    if _hooks_installed or component != "desktop":
+        return
+    _hooks_installed = True
+
+    import logging
+
+    log = logging.getLogger("metastudio")
+
+    def _report(kind: str, exc_type, exc_value, exc_tb):
+        try:
+            text = "".join(
+                traceback.format_exception(exc_type, exc_value, exc_tb))
+            log.error("Uncaught %s exception: %s\n%s",
+                      kind, exc_value, text)
+        except Exception:
+            text = ""
+        try:
+            capture_exception((exc_type, exc_value, exc_tb))
+            flush(timeout=3.0)
+        except Exception:
+            pass
+        # Best-effort console output for source runs; a windowed build has
+        # no stderr and logger/Sentry already hold the details.
+        try:
+            if sys.stderr is not None:
+                sys.stderr.write(text or f"{exc_type.__name__}: {exc_value}\n")
+                sys.stderr.flush()
+        except Exception:
+            pass
+
+    def _sys_hook(exc_type, exc_value, exc_tb):
+        if issubclass(exc_type, KeyboardInterrupt):
+            return
+        _report("main-thread", exc_type, exc_value, exc_tb)
+
+    previous_thread_hook = threading.excepthook
+
+    def _thread_hook(args):
+        exc_type = args.exc_type
+        if exc_type is SystemExit or (
+                isinstance(exc_type, type)
+                and issubclass(exc_type, KeyboardInterrupt)):
+            try:
+                previous_thread_hook(args)
+            except Exception:
+                pass
+            return
+        thread_name = getattr(getattr(args, "thread", None), "name", "worker")
+        _report(f"thread '{thread_name}'", exc_type, args.exc_value,
+                args.exc_traceback)
+
+    try:
+        sys.excepthook = _sys_hook
+    except Exception:
+        pass
+    try:
+        threading.excepthook = _thread_hook
+    except Exception:
+        pass
 
 
 def _android_version_name() -> str:

@@ -28,22 +28,44 @@ from tkinter import filedialog
 
 from config import EXPLORER_VIEWS, MEDIA_ICONS, PALETTE
 from core.scanner import scan_directory
+from ui.theme import (
+    RADIUS_LG,
+    RADIUS_MD,
+    RADIUS_SM,
+    button,
+    card,
+    font,
+    icon_disc,
+    mix,
+    overline,
+    switch,
+)
+from utils import logger, telemetry
 from utils.icons import load_icon
 
 ROW_ICON_SIZE = 18
 FOLDER_ICON_SIZE = 18
 
 # Virtual-list geometry. Rows are fixed-height and placed on a canvas.
-ROW_HEIGHT = 34
+ROW_HEIGHT = 42
 ROW_OVERSCAN = 6
 
 # Grid (tile) view geometry.
-TILE_WIDTH = 152
-TILE_HEIGHT = 172
-TILE_GAP = 10
+TILE_WIDTH = 160
+TILE_HEIGHT = 180
+TILE_GAP = 12
 TILE_OVERSCAN_ROWS = 4
-THUMB_SIZE = (128, 84)
+THUMB_SIZE = (132, 88)
 THUMB_CACHE_LIMIT = 200
+
+
+def _selected_bg() -> str:
+    """Amber-tinted row highlight derived from the live palette."""
+    return mix(PALETTE["primary"], PALETTE["surface_low"], 0.16)
+
+
+def _hover_bg() -> str:
+    return PALETTE["surface_high"]
 
 # Extensions Pillow can decode into thumbnails; anything else (HEIC, ...)
 # falls back to the kind icon instead of raising.
@@ -144,63 +166,62 @@ class FileBrowser(ctk.CTkFrame):
     # --- construction -------------------------------------------------------
 
     def _build_folder_card(self):
-        card = ctk.CTkFrame(self, fg_color=PALETTE["card"], corner_radius=10)
-        card.pack(fill="x", pady=(0, 12))
+        folder_card = card(self, corner_radius=RADIUS_LG)
+        folder_card.pack(fill="x", pady=(0, 14))
 
-        row = ctk.CTkFrame(card, fg_color="transparent")
-        row.pack(fill="x", padx=14, pady=(12, 4))
+        row = ctk.CTkFrame(folder_card, fg_color="transparent")
+        row.pack(fill="x", padx=16, pady=(14, 6))
 
-        folder_icon = load_icon("explorer", PALETTE["text_muted"], FOLDER_ICON_SIZE)
-        if folder_icon is not None:
-            self.folder_icon = ctk.CTkLabel(row, image=folder_icon, text="")
-            self.folder_icon.pack(side="left", padx=(0, 8))
-        else:
-            self.folder_icon = None
+        self.folder_icon = icon_disc(
+            row, "explorer", PALETTE["primary"], size=38,
+            bg_key="primary_container", icon_size=20,
+            fallback=MEDIA_ICONS.get("other", ""),
+        )
+        self.folder_icon.pack(side="left", padx=(0, 12))
+
+        folder_text = ctk.CTkFrame(row, fg_color="transparent")
+        folder_text.pack(side="left", fill="x", expand=True)
+        overline(folder_text, "Source folder").pack(anchor="w")
 
         self.folder_label = ctk.CTkLabel(
-            row,
+            folder_text,
             text="No folder selected",
-            text_color=PALETTE["text_muted"],
+            text_color=PALETTE["text"],
             anchor="w",
-            font=("Segoe UI", 12),
+            font=font(12, "bold"),
         )
-        self.folder_label.pack(side="left")
+        self.folder_label.pack(anchor="w")
 
-        browse_button = ctk.CTkButton(
+        browse_button = button(
             row,
             text="Browse",
-            width=80,
-            height=30,
-            corner_radius=8,
-            fg_color=PALETTE["accent"],
-            hover_color=PALETTE["accent_hover"],
-            text_color=PALETTE["on_accent"],
+            kind="primary",
+            width=96,
+            height=38,
             command=self._browse,
         )
         browse_button.pack(side="right")
 
         self.recursive_var = ctk.BooleanVar(value=self.recursive_default)
-        self.recursive_check = ctk.CTkCheckBox(
-            card,
+        self.recursive_check = switch(
+            folder_card,
             text="Include subfolders",
             variable=self.recursive_var,
-            fg_color=PALETTE["accent"],
-            text_color=PALETTE["text_muted"],
             command=self._on_recursive_toggled,
         )
-        self.recursive_check.pack(anchor="w", padx=14, pady=(0, 12))
+        self.recursive_check.pack(anchor="w", padx=16, pady=(0, 14))
 
     def _build_list_card(self):
-        self.list_card = ctk.CTkFrame(self, fg_color=PALETTE["card"], corner_radius=10)
+        self.list_card = card(self, corner_radius=RADIUS_LG)
         self.list_card.pack(fill="both", expand=True)
 
         header = ctk.CTkFrame(self.list_card, fg_color="transparent")
-        header.pack(fill="x", padx=16, pady=(12, 4))
+        header.pack(fill="x", padx=18, pady=(14, 8))
 
-        header_font = ("Segoe UI", 10, "bold")
+        header_font = font(9, "bold")
 
         self.file_name_header = ctk.CTkLabel(
-            header, text="FILE NAME", text_color=PALETTE["text_muted"],
+            header, text="FILE NAME", text_color=PALETTE["primary"],
             font=header_font,
         )
         self.file_name_header.pack(side="left")
@@ -222,28 +243,32 @@ class FileBrowser(ctk.CTkFrame):
         self.view_toggle = ctk.CTkButton(
             header,
             text=_TOGGLE_LABELS[self.view_mode],
-            width=76,
-            height=24,
-            corner_radius=6,
-            fg_color=PALETTE["card"],
-            hover_color=PALETTE["border"],
-            text_color=PALETTE["text_muted"],
-            font=("Segoe UI", 10, "bold"),
+            width=84,
+            height=30,
+            corner_radius=15,
+            fg_color=PALETTE["surface_high"],
+            hover_color=PALETTE["surface_highest"],
+            text_color=PALETTE["text"],
+            font=font(10, "bold"),
             command=self._toggle_view,
         )
         self.view_toggle.pack(side="right", padx=(8, 0))
 
         container = ctk.CTkFrame(self.list_card, fg_color="transparent")
-        container.pack(fill="both", expand=True, padx=(8, 4), pady=(0, 8))
+        container.pack(fill="both", expand=True, padx=(10, 6), pady=(0, 10))
+        # The empty-state card is overlaid on this container (not inside the
+        # virtualized list window, which shrinks to 1px when there are no rows).
+        self._list_container = container
 
         self.list_canvas = tk.Canvas(
-            container, highlightthickness=0, bd=0, bg=PALETTE["card"],
+            container, highlightthickness=0, bd=0,
+            bg=PALETTE["surface_low"],
         )
         self.list_scroll = ctk.CTkScrollbar(
             container, command=self.list_canvas.yview,
             fg_color="transparent",
-            button_color=PALETTE["border"],
-            button_hover_color=PALETTE["accent"],
+            button_color=PALETTE["outline"],
+            button_hover_color=PALETTE["primary"],
         )
         self.list_canvas.configure(yscrollcommand=self._on_scroll_set)
 
@@ -302,18 +327,36 @@ class FileBrowser(ctk.CTkFrame):
         if self.on_files_changed is not None:
             self.on_files_changed(0)
 
-        worker = threading.Thread(
-            target=self._scan_worker,
-            args=(self.current_folder, self.recursive_var.get(),
-                  self._scan_generation),
-            daemon=True,
-        )
-        worker.start()
+        try:
+            worker = threading.Thread(
+                target=self._scan_worker,
+                args=(self.current_folder, self.recursive_var.get(),
+                      self._scan_generation),
+                daemon=True,
+            )
+            worker.start()
+        except Exception as exc:
+            telemetry.capture_exception(exc)
+            logger.error("Could not start folder scan: %s", exc)
+            self.folder_label.configure(
+                text=str(self.current_folder), text_color=PALETTE["text"])
+            self._show_empty("Could not scan this folder.")
+            return
         self._poll_scan()
 
     def _scan_worker(self, folder, recursive, generation):
-        """Runs off the UI thread: scan, then hand the result over."""
-        files = scan_directory(folder, recursive=recursive)
+        """Runs off the UI thread: scan, then hand the result over.
+
+        A failure in the scanner must never leave the UI stuck on
+        "Scanning...": it is reported and an empty result is delivered so
+        the page settles on its empty state.
+        """
+        try:
+            files = scan_directory(folder, recursive=recursive)
+        except Exception as exc:
+            telemetry.capture_exception(exc)
+            logger.error("Folder scan failed for %s: %s", folder, exc)
+            files = []
         self._scan_results.put((generation, files))
 
     def _poll_scan(self):
@@ -321,8 +364,11 @@ class FileBrowser(ctk.CTkFrame):
         try:
             generation, files = self._scan_results.get_nowait()
         except queue.Empty:
-            if self.winfo_exists():
-                self.after(60, self._poll_scan)
+            try:
+                if self.winfo_exists():
+                    self.after(60, self._poll_scan)
+            except Exception:
+                pass
             return
 
         if generation != self._scan_generation:
@@ -330,18 +376,22 @@ class FileBrowser(ctk.CTkFrame):
             self._poll_scan()
             return
 
-        self._apply_scan(files)
+        try:
+            self._apply_scan(files)
+        except Exception as exc:
+            telemetry.capture_exception(exc)
+            logger.error("Could not display scan results: %s", exc)
 
     def _apply_scan(self, files):
         """Populate the virtualized list or grid from a finished scan."""
-        self.files = files
+        self.files = list(files or [])
 
         self.folder_label.configure(
             text=str(self.current_folder),
             text_color=PALETTE["text"],
         )
 
-        if files:
+        if self.files:
             self._hide_empty()
         else:
             self._show_empty("No media files found in this folder.")
@@ -352,7 +402,7 @@ class FileBrowser(ctk.CTkFrame):
             self._start_thumb_polling()
 
         if self.on_files_changed is not None:
-            self.on_files_changed(len(files))
+            self.on_files_changed(len(self.files))
 
     # --- view mode ------------------------------------------------------------
 
@@ -484,23 +534,33 @@ class FileBrowser(ctk.CTkFrame):
         else:
             step = ROW_HEIGHT * scaling
         # yscrollincrement is 1px, so "units" are pixels.
-        self.list_canvas.yview_scroll(
-            direction * steps * max(1, int(round(step))), "units",
-        )
+        try:
+            self.list_canvas.yview_scroll(
+                direction * steps * max(1, int(round(step))), "units",
+            )
+        except tk.TclError:
+            pass
 
     def _refresh_view(self):
         """Create/destroy widgets for the visible slice of the active mode."""
-        if self.view_mode == "grid":
-            self._refresh_grid()
-        else:
-            self._refresh_list()
+        try:
+            if self.view_mode == "grid":
+                self._refresh_grid()
+            else:
+                self._refresh_list()
+        except tk.TclError:
+            # Widget tree is being torn down (theme rebuild / window close).
+            pass
 
     def _refresh_list(self):
         canvas_height = self.list_canvas.winfo_height()
         if canvas_height <= 2:
             # Not laid out yet (startup/rebuild); retry once mapped.
             if self.files:
-                self.after(60, self._refresh_list)
+                try:
+                    self.after(60, self._refresh_list)
+                except tk.TclError:
+                    pass
             return
 
         total = len(self.files)
@@ -531,7 +591,10 @@ class FileBrowser(ctk.CTkFrame):
         canvas_height = self.list_canvas.winfo_height()
         if canvas_height <= 2:
             if self.files:
-                self.after(60, self._refresh_grid)
+                try:
+                    self.after(60, self._refresh_grid)
+                except tk.TclError:
+                    pass
             return
 
         total = len(self.files)
@@ -577,46 +640,44 @@ class FileBrowser(ctk.CTkFrame):
         # the canvas window regardless of DPI scaling.
         row = ctk.CTkFrame(
             self.list_window,
-            fg_color=PALETTE["border"] if selected else "transparent",
-            corner_radius=8,
+            fg_color=_selected_bg() if selected else "transparent",
+            corner_radius=14,
             width=1,
             height=ROW_HEIGHT,
         )
         row.pack_propagate(False)
         row.place(x=0, y=index * ROW_HEIGHT, relwidth=1.0)
 
-        icon_widget = None
-        icon = load_icon(
+        kind_color = {
+            "image": PALETTE["primary"],
+            "video": PALETTE["secondary"],
+        }.get(info.kind, PALETTE["text_muted"])
+        icon_widget = icon_disc(
+            row,
             info.kind if info.kind in ("image", "video") else "file",
-            PALETTE["accent"],
-            ROW_ICON_SIZE,
+            kind_color,
+            size=28,
+            bg_key="surface_high",
+            icon_size=16,
+            fallback=MEDIA_ICONS.get(info.kind, MEDIA_ICONS["other"]),
         )
-        if icon is not None:
-            icon_widget = ctk.CTkLabel(row, image=icon, text="")
-            icon_widget.pack(side="left", padx=(10, 8))
-        else:
-            # Fallback: emoji glyph keeps rows readable without assets.
-            icon_widget = ctk.CTkLabel(
-                row, text=MEDIA_ICONS.get(info.kind, MEDIA_ICONS["other"]),
-                font=("Segoe UI", 13), width=24,
-            )
-            icon_widget.pack(side="left", padx=(8, 6))
+        icon_widget.pack(side="left", padx=(8, 10))
 
         name = ctk.CTkLabel(
             row, text=info.name, anchor="w", text_color=PALETTE["text"],
-            font=("Segoe UI", 12),
+            font=font(12, "bold"),
         )
         name.pack(side="left", fill="x", expand=True)
 
         size = ctk.CTkLabel(
             row, text=format_size(info.size_bytes), width=64,
-            text_color=PALETTE["text_muted"], font=("Segoe UI", 11),
+            text_color=PALETTE["text_muted"], font=font(11),
         )
         size.pack(side="right", padx=(6, 16))
 
         modified = ctk.CTkLabel(
             row, text=_format_date(info.file_modify_date), width=120,
-            text_color=PALETTE["text_muted"], font=("Segoe UI", 11),
+            text_color=PALETTE["text_muted"], font=font(11),
         )
         modified.pack(side="right", padx=(6, 12))
 
@@ -638,8 +699,11 @@ class FileBrowser(ctk.CTkFrame):
         )
         tile = ctk.CTkFrame(
             self.list_window,
-            fg_color=PALETTE["border"] if selected else "transparent",
-            corner_radius=10,
+            fg_color=_selected_bg() if selected else PALETTE["surface_high"],
+            corner_radius=RADIUS_MD,
+            border_width=1,
+            border_color=PALETTE["primary"] if selected
+            else PALETTE["outline_variant"],
             width=TILE_WIDTH,
             height=TILE_HEIGHT,
         )
@@ -653,7 +717,9 @@ class FileBrowser(ctk.CTkFrame):
         # arrives from the worker (images only).
         thumb_label = ctk.CTkLabel(
             tile, text="", width=THUMB_SIZE[0], height=THUMB_SIZE[1],
-            text_color=PALETTE["text_muted"], font=("Segoe UI", 26),
+            fg_color=PALETTE["surface_lowest"],
+            corner_radius=RADIUS_SM,
+            text_color=PALETTE["text_muted"], font=font(26),
         )
         icon = load_icon(
             info.kind if info.kind in ("image", "video") else "file",
@@ -665,12 +731,12 @@ class FileBrowser(ctk.CTkFrame):
             thumb_label.configure(
                 text=MEDIA_ICONS.get(info.kind, MEDIA_ICONS["other"])
             )
-        thumb_label.pack(pady=(12, 2))
+        thumb_label.pack(pady=(10, 6))
         self._tile_img_labels[index] = thumb_label
 
         name = ctk.CTkLabel(
             tile, text=_truncate(info.name),
-            text_color=PALETTE["text"], font=("Segoe UI", 10),
+            text_color=PALETTE["text"], font=font(10, "bold"),
         )
         name.pack(padx=8)
 
@@ -678,7 +744,7 @@ class FileBrowser(ctk.CTkFrame):
             tile,
             text=f"{format_size(info.size_bytes)} \u00b7 "
                  f"{_format_date_short(info.file_modify_date)}",
-            text_color=PALETTE["text_muted"], font=("Segoe UI", 9),
+            text_color=PALETTE["text_muted"], font=font(9),
         )
         meta.pack(pady=(2, 10))
 
@@ -696,6 +762,8 @@ class FileBrowser(ctk.CTkFrame):
 
     def _select_index(self, index: int):
         """Highlight the clicked row/tile and notify the main window."""
+        if not (0 <= index < len(self.files)):
+            return
         self.selected_file = self.files[index]
         self._rehighlight()
         if self.on_file_selected is not None:
@@ -703,22 +771,39 @@ class FileBrowser(ctk.CTkFrame):
 
     def _rehighlight(self):
         """Re-apply the selection highlight from state across visible items."""
-        items = (
-            self._grid_tiles if self.view_mode == "grid" else self._visible_rows
-        )
-        for index, widget in items.items():
+        if self.view_mode == "grid":
+            items = self._grid_tiles
+        else:
+            items = self._visible_rows
+        for index, widget in list(items.items()):
+            if not (0 <= index < len(self.files)):
+                continue
             info = self.files[index]
             selected = (
                 self.selected_file is not None
                 and self.selected_file.path == info.path
             )
-            widget.configure(fg_color=PALETTE["border"] if selected
-                             else "transparent")
+            try:
+                if self.view_mode == "grid":
+                    widget.configure(
+                        fg_color=_selected_bg() if selected
+                        else PALETTE["surface_high"],
+                        border_color=PALETTE["primary"] if selected
+                        else PALETTE["outline_variant"],
+                    )
+                else:
+                    widget.configure(
+                        fg_color=_selected_bg() if selected else "transparent"
+                    )
+            except tk.TclError:
+                pass
 
     # --- thumbnails (C3) ------------------------------------------------------
 
     def _request_thumbnail(self, index: int):
         """Queue a thumbnail for a visible image tile unless cached/pending."""
+        if not (0 <= index < len(self.files)):
+            return
         info = self.files[index]
         if info.kind != "image" or info.extension not in THUMBNAILABLE_EXTENSIONS:
             return
@@ -768,9 +853,15 @@ class FileBrowser(ctk.CTkFrame):
             key = self._thumb_requests.get()
             if key is None:
                 break
-            path, modify_date = key
-            image = self._make_thumbnail(path, THUMB_SIZE)
-            self._thumb_pending.discard(key)
+            try:
+                path, _modify_date = key
+                image = self._make_thumbnail(path, THUMB_SIZE)
+            except Exception as exc:
+                telemetry.capture_exception(exc)
+                logger.warning("Thumbnail worker error: %s", exc)
+                image = None
+            finally:
+                self._thumb_pending.discard(key)
             if image is not None:
                 self._thumb_results.put((key, image))
 
@@ -786,18 +877,29 @@ class FileBrowser(ctk.CTkFrame):
             key, image = self._thumb_results.get_nowait()
         except queue.Empty:
             pass
+        except Exception:
+            pass
         else:
             self._thumb_cache[key] = image
             # Bound memory: evict oldest entries beyond the cap.
             while len(self._thumb_cache) > THUMB_CACHE_LIMIT:
                 self._thumb_cache.pop(next(iter(self._thumb_cache)))
             for index, label in list(self._tile_img_labels.items()):
+                if not (0 <= index < len(self.files)):
+                    continue
                 info = self.files[index]
                 if (info.path, info.file_modify_date) == key:
                     self._show_thumb(index, image)
 
-        if self.view_mode == "grid" and self.winfo_exists():
-            self.after(150, self._poll_thumbs)
+        try:
+            if self.view_mode == "grid" and self.winfo_exists():
+                self.after(150, self._poll_thumbs)
+            else:
+                # Stop the loop so _start_thumb_polling can restart it when
+                # the grid comes back.
+                self._thumb_polling = False
+        except tk.TclError:
+            self._thumb_polling = False
 
     def _show_thumb(self, index: int, image):
         """Point a visible tile's image label at a cached thumbnail."""
@@ -805,24 +907,41 @@ class FileBrowser(ctk.CTkFrame):
         if label is None:
             return
         from utils.icons import _BoundCTkImage
-        label.configure(
-            image=_BoundCTkImage(light_image=image, dark_image=image,
-                                 size=image.size),
-            text="",
-        )
+        try:
+            label.configure(
+                image=_BoundCTkImage(light_image=image, dark_image=image,
+                                     size=image.size),
+                text="",
+            )
+        except tk.TclError:
+            pass
 
-    # --- empty-state label ----------------------------------------------------
+    # --- empty-state panel ----------------------------------------------------
 
     def _show_empty(self, text: str):
         if self._empty_label is None:
-            self._empty_label = ctk.CTkLabel(
-                self.list_window, text=text,
-                text_color=PALETTE["text_muted"],
+            self._empty_frame = ctk.CTkFrame(
+                self._list_container, fg_color="transparent",
             )
+            icon_disc(
+                self._empty_frame, "explorer", PALETTE["primary"], size=64,
+                bg_key="primary_container", icon_size=30,
+                fallback=MEDIA_ICONS.get("other", ""),
+            ).pack(pady=(0, 12))
+            self._empty_label = ctk.CTkLabel(
+                self._empty_frame, text=text,
+                text_color=PALETTE["text_muted"],
+                font=font(12), justify="center",
+            )
+            self._empty_label.pack()
         else:
             self._empty_label.configure(text=text)
-        self._empty_label.place(x=16, y=20)
+        try:
+            self._empty_frame.place(relx=0.48, rely=0.42, anchor="center")
+            self._empty_frame.lift()
+        except tk.TclError:
+            pass
 
     def _hide_empty(self):
         if self._empty_label is not None:
-            self._empty_label.place_forget()
+            self._empty_frame.place_forget()

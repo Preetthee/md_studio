@@ -5,13 +5,31 @@ batch result, and recent activity. All data is pulled on refresh from the
 engine instance, the Explorer's current scan, and the persistent history
 store (utils.logger) - nothing here mutates state. The main window drives
 refreshes when the page is shown, the folder changes, or a batch finishes.
+
+Restyle: Material 3 Expressive "Charcoal & Amber" tonal cards, amber
+overlines, pill action buttons and tonal icon discs matching the Kotlin v2
+Android dashboard language. Each card refreshes independently so one bad
+data source can never take the whole page (or app) down.
 """
 
 import customtkinter as ctk
 
 from config import PALETTE
 from ui.file_browser import format_size
-from utils import logger
+from ui.theme import (
+    RADIUS_LG,
+    RADIUS_MD,
+    button,
+    card,
+    chip,
+    font,
+    icon_disc,
+    label,
+    mix,
+    overline,
+    tinted_card,
+)
+from utils import logger, telemetry
 
 # How many jobs the recent-activity list shows.
 RECENT_LIMIT = 5
@@ -36,86 +54,128 @@ class DashboardPanel(ctk.CTkFrame):
     # --- construction ---------------------------------------------------------
 
     def _build(self):
-        # Quick actions card.
-        actions_card, actions_body = self._make_card(self, "Quick actions")
-        buttons = ctk.CTkFrame(actions_body, fg_color="transparent")
-        buttons.pack(anchor="w")
-        explorer_button = ctk.CTkButton(
-            buttons, text="Open File Explorer", width=150, height=32,
-            corner_radius=8,
-            fg_color=PALETTE["accent"], hover_color=PALETTE["accent_hover"],
-            text_color=PALETTE["on_accent"],
-            command=lambda: self._navigate("explorer"),
+        # Hero card: brand, purpose and the two primary destinations.
+        hero = tinted_card(self, "primary_container", corner_radius=28)
+        hero.pack(fill="x", pady=(0, 14))
+
+        hero_icon = icon_disc(
+            hero, "logo", PALETTE["on_primary"], size=54,
+            bg_key="primary", icon_size=30, fallback="\u25a6",
         )
-        explorer_button.pack(side="left", padx=(0, 10))
-        monitor_button = ctk.CTkButton(
-            buttons, text="Open Monitor", width=150, height=32,
-            corner_radius=8,
-            fg_color=PALETTE["card"], hover_color=PALETTE["border"],
-            text_color=PALETTE["text_muted"],
+        hero_icon.pack(side="left", padx=(20, 14), pady=18)
+
+        hero_text = ctk.CTkFrame(hero, fg_color="transparent")
+        hero_text.pack(side="left", fill="x", expand=True, pady=16)
+
+        overline(hero_text, "MD Studio", color=PALETTE["primary"]).pack(anchor="w")
+        label(
+            hero_text, "Fix wrong photo and video dates",
+            size=20, weight="bold", color=PALETTE["on_primary_container"],
+            anchor="w",
+        ).pack(anchor="w", pady=(2, 2))
+        label(
+            hero_text,
+            "Compare embedded timestamps with the filesystem and write the "
+            "right values back, with backups.",
+            size=11, color=mix(PALETTE["on_primary_container"],
+                               PALETTE["primary_container"], 0.72),
+            anchor="w", justify="left",
+        ).pack(anchor="w")
+
+        buttons = ctk.CTkFrame(hero, fg_color="transparent")
+        buttons.pack(side="right", padx=(12, 20), pady=18)
+
+        button(
+            buttons, "Open File Explorer", kind="primary", height=40,
+            width=170, command=lambda: self._navigate("explorer"),
+        ).pack(side="left", padx=(0, 8))
+        button(
+            buttons, "Open Monitor", kind="tonal", height=40, width=140,
             command=lambda: self._navigate("monitor"),
-        )
-        monitor_button.pack(side="left")
+        ).pack(side="left")
 
         # Engine + folder cards side by side.
         row = ctk.CTkFrame(self, fg_color="transparent")
-        row.pack(fill="x", pady=(12, 0))
+        row.pack(fill="x", pady=(0, 14))
 
-        self.engine_card, self.engine_body = self._make_card(row, "Engine")
-        self.engine_card.pack(side="left", fill="x", expand=True,
-                              padx=(0, 12))
+        self.engine_card, self.engine_body = self._make_card(
+            row, "Engine", icon_name="monitor")
+        self.engine_card.pack(side="left", fill="x", expand=True, padx=(0, 14))
 
-        self.folder_card, self.folder_body = self._make_card(row,
-                                                             "Current folder")
+        self.folder_card, self.folder_body = self._make_card(
+            row, "Current folder", icon_name="explorer")
         self.folder_card.pack(side="left", fill="x", expand=True)
 
         # Last batch card.
-        self.batch_card, self.batch_body = self._make_card(self, "Last batch")
-        self.batch_card.pack(fill="x", pady=(12, 0))
+        self.batch_card, self.batch_body = self._make_card(
+            self, "Last batch", icon_name="history")
+        self.batch_card.pack(fill="x", pady=(0, 14))
 
         # Recent activity card (expands to fill remaining space).
-        self.activity_card = ctk.CTkFrame(self, fg_color=PALETTE["card"],
-                                          corner_radius=10)
-        self.activity_card.pack(fill="both", expand=True, pady=(12, 0))
+        self.activity_card, body = self._make_card_body(
+            self, "Recent activity", icon_name="dashboard")
+        self.activity_card.pack(fill="both", expand=True)
 
-        header = ctk.CTkFrame(self.activity_card, fg_color="transparent")
-        header.pack(fill="x", padx=14, pady=(12, 4))
-        ctk.CTkLabel(
-            header, text="Recent activity", text_color=PALETTE["text"],
-            font=("Segoe UI", 12),
-        ).pack(side="left")
-        view_all = ctk.CTkButton(
-            header, text="View all", width=80, height=24, corner_radius=6,
-            fg_color=PALETTE["card"], hover_color=PALETTE["border"],
-            text_color=PALETTE["text_muted"],
+        view_all = button(
+            body, "View all", kind="ghost", height=30, width=84,
             command=lambda: self._navigate("history"),
         )
-        view_all.pack(side="right")
+        view_all.pack(side="right", anchor="n")
 
-        self.activity_body = ctk.CTkFrame(self.activity_card,
-                                          fg_color="transparent")
-        self.activity_body.pack(fill="both", expand=True,
-                                padx=14, pady=(0, 12))
+        self.activity_body = ctk.CTkFrame(body, fg_color="transparent")
+        self.activity_body.pack(side="left", fill="both", expand=True)
 
-    def _make_card(self, parent, title_text):
+    def _make_card(self, parent, title_text, icon_name=None, **kwargs):
         """Create a titled card and return (card, body frame)."""
-        card = ctk.CTkFrame(parent, fg_color=PALETTE["card"], corner_radius=10)
-        ctk.CTkLabel(
-            card, text=title_text, text_color=PALETTE["text"],
-            font=("Segoe UI", 12),
-        ).pack(anchor="w", padx=14, pady=(12, 4))
-        body = ctk.CTkFrame(card, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=14, pady=(0, 12))
-        return card, body
+        card_frame, header, body = self._card_shell(parent, title_text, icon_name)
+        return card_frame, body
+
+    def _make_card_body(self, parent, title_text, icon_name=None):
+        card_frame, header, body = self._card_shell(parent, title_text, icon_name)
+        # Repack the body as a horizontal row so a trailing action can sit
+        # beside the content (Recent activity's View all button).
+        body.pack_forget()
+        outer = ctk.CTkFrame(card_frame, fg_color="transparent")
+        outer.pack(fill="both", expand=True, padx=16, pady=(0, 14))
+        inner = ctk.CTkFrame(outer, fg_color="transparent")
+        inner.pack(side="left", fill="both", expand=True)
+        return card_frame, inner
+
+    def _card_shell(self, parent, title_text, icon_name=None):
+        card_frame = card(parent, corner_radius=RADIUS_LG)
+        header = ctk.CTkFrame(card_frame, fg_color="transparent")
+        header.pack(fill="x", padx=16, pady=(14, 8))
+        if icon_name:
+            icon_disc(
+                header, icon_name, PALETTE["primary"], size=34,
+                bg_key="primary_container", icon_size=18,
+            ).pack(side="left", padx=(0, 10))
+        overline(header, title_text).pack(side="left")
+        body = ctk.CTkFrame(card_frame, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=16, pady=(0, 14))
+        return card_frame, header, body
 
     # --- refresh ---------------------------------------------------------------
 
     def refresh(self):
         """Rebuild every card from current state. Never raises."""
-        self._refresh_engine()
-        self._refresh_folder()
-        self._refresh_batch()
-        self._refresh_activity()
+        for name, fn in (
+            ("engine", self._refresh_engine),
+            ("folder", self._refresh_folder),
+            ("batch", self._refresh_batch),
+            ("activity", self._refresh_activity),
+        ):
+            try:
+                fn()
+            except Exception as exc:
+                telemetry.capture_exception(exc)
+                logger.error("Dashboard %s card refresh failed: %s", name, exc)
+                try:
+                    self._clear(getattr(self, f"{name}_body"))
+                    self._line(getattr(self, f"{name}_body"),
+                               "This card could not be loaded.", color=PALETTE["red"])
+                except Exception:
+                    pass
 
     def _clear(self, body):
         for child in body.winfo_children():
@@ -125,24 +185,39 @@ class DashboardPanel(ctk.CTkFrame):
         ctk.CTkLabel(
             body, text=text, anchor="w", justify="left",
             text_color=color or PALETTE["text_muted"],
-            font=("Segoe UI", font_size, "bold" if bold else "normal"),
+            font=font(font_size, "bold" if bold else "normal"),
         ).pack(fill="x", pady=1)
 
     def _refresh_engine(self):
         self._clear(self.engine_body)
-        if self.engine.is_available():
-            self._line(self.engine_body,
-                       f"{self.engine.label} connected",
-                       color=PALETTE["green"], bold=True)
-            self._line(self.engine_body, f"Version {self.engine.get_version()}")
+        try:
+            available = bool(self.engine.is_available())
+            version = self.engine.get_version() if available else ""
+        except Exception as exc:
+            telemetry.capture_exception(exc)
+            logger.error("Dashboard engine status failed: %s", exc)
+            available, version = False, ""
+
+        if available:
+            state_row = ctk.CTkFrame(self.engine_body, fg_color="transparent")
+            state_row.pack(fill="x", pady=(0, 4))
+            ctk.CTkLabel(state_row, text="\u25cf", text_color=PALETTE["green"],
+                         font=font(9), width=14).pack(side="left")
+            self._line(state_row, f"{self.engine.label} connected",
+                       color=PALETTE["green"], bold=True, font_size=12)
+            self._line(self.engine_body, f"Version {version}")
         else:
-            self._line(self.engine_body, f"{self.engine.label} not found",
-                       color=PALETTE["red"], bold=True)
+            state_row = ctk.CTkFrame(self.engine_body, fg_color="transparent")
+            state_row.pack(fill="x", pady=(0, 4))
+            ctk.CTkLabel(state_row, text="\u25cf", text_color=PALETTE["red"],
+                         font=font(9), width=14).pack(side="left")
+            self._line(state_row, f"{self.engine.label} not found",
+                       color=PALETTE["red"], bold=True, font_size=12)
             self._line(self.engine_body,
                        "Check the installation or use the header Update.")
 
         info = self._update_info()
-        if info is None:
+        if not isinstance(info, dict):
             self._line(self.engine_body,
                        "Updates: not checked yet (use the header check).")
         elif info.get("up_to_date") is True:
@@ -164,54 +239,71 @@ class DashboardPanel(ctk.CTkFrame):
         files = list(self._files() or [])
         folder = self._folder()
         if not files:
-            self._line(self.folder_body,
-                       "No folder selected.",
-                       color=PALETTE["text_muted"])
+            self._line(self.folder_body, "No folder selected.",
+                       color=PALETTE["text"], bold=True, font_size=12)
             self._line(self.folder_body,
                        "Open the File Explorer and scan a folder.")
             return
 
         self._line(self.folder_body, str(folder), color=PALETTE["text"],
-                   bold=True)
+                   bold=True, font_size=12)
         total_size = sum(getattr(f, "size_bytes", 0) for f in files)
         self._line(self.folder_body,
                    f"{len(files)} files  |  {format_size(total_size)}")
         counts = {"image": 0, "video": 0, "other": 0}
         for f in files:
-            counts[getattr(f, "kind", "other")] = (
-                counts.get(getattr(f, "kind", "other"), 0) + 1
-            )
-        self._line(
-            self.folder_body,
-            f"{counts['image']} images  |  {counts['video']} videos  |  "
-            f"{counts['other']} other",
-        )
+            kind = getattr(f, "kind", "other")
+            counts[kind] = counts.get(kind, 0) + 1
+
+        chips = ctk.CTkFrame(self.folder_body, fg_color="transparent")
+        chips.pack(anchor="w", pady=(8, 0))
+        chip(chips, f"{counts['image']} images", PALETTE["primary"],
+             background=PALETTE["surface_low"]).pack(side="left", padx=(0, 6))
+        chip(chips, f"{counts['video']} videos", PALETTE["secondary"],
+             background=PALETTE["surface_low"]).pack(side="left", padx=(0, 6))
+        chip(chips, f"{counts['other']} other", PALETTE["text_muted"],
+             background=PALETTE["surface_low"]).pack(side="left")
 
     def _refresh_batch(self):
         self._clear(self.batch_body)
         jobs = logger.get_processing_history()
         if not jobs:
-            self._line(self.batch_body, "No batches run yet.", bold=True)
+            self._line(self.batch_body, "No batches run yet.", bold=True,
+                       color=PALETTE["text"], font_size=12)
             self._line(self.batch_body,
                        "Run a batch on the Monitor page to see results here.")
             return
 
-        job = jobs[0]
-        counts = job.get("counts", {})
-        state = "Cancelled" if job.get("cancelled") else "Finished"
-        self._line(self.batch_body,
-                   f"{job.get('finished', '?')}  -  {state}",
-                   color=PALETTE["text"], bold=True)
+        job = jobs[0] if isinstance(jobs[0], dict) else {}
+        counts = job.get("counts")
+        if not isinstance(counts, dict):
+            counts = {}
+        cancelled = bool(job.get("cancelled"))
+        state = "Cancelled" if cancelled else "Finished"
+        state_color = PALETTE["yellow"] if cancelled else PALETTE["green"]
+
+        top = ctk.CTkFrame(self.batch_body, fg_color="transparent")
+        top.pack(fill="x")
+        label(top, f"{job.get('finished', '?')}  \u00b7  {state}",
+              size=12, weight="bold", color=PALETTE["text"],
+              anchor="w").pack(side="left")
+        chip(top, f"{counts.get('completed', 0)} fixed", PALETTE["green"],
+             background=PALETTE["surface_low"]).pack(side="left", padx=(10, 4))
+        chip(top, f"{counts.get('skipped', 0)} skipped", PALETTE["yellow"],
+             background=PALETTE["surface_low"]).pack(side="left", padx=(0, 4))
+        chip(top, f"{counts.get('failed', 0)} failed", PALETTE["red"],
+             background=PALETTE["surface_low"]).pack(side="left", padx=(0, 4))
+        chip(top, f"{job.get('elapsed', 0)}s", state_color,
+             background=PALETTE["surface_low"]).pack(side="left")
+
+        destinations = job.get("destinations")
+        if not isinstance(destinations, (list, tuple)):
+            destinations = []
         self._line(
             self.batch_body,
-            f"{counts.get('completed', 0)} fixed  |  "
-            f"{counts.get('skipped', 0)} skipped  |  "
-            f"{counts.get('failed', 0)} failed  |  "
-            f"{job.get('elapsed', 0)}s",
+            f"Tags: {job.get('source_tag')} -> {', '.join(map(str, destinations))}",
+            font_size=10,
         )
-        self._line(self.batch_body,
-                   f"Tags: {job.get('source_tag')} -> "
-                   f"{', '.join(job.get('destinations', []))}")
 
     def _refresh_activity(self):
         self._clear(self.activity_body)
@@ -222,14 +314,40 @@ class DashboardPanel(ctk.CTkFrame):
                        "batches.")
             return
 
-        for job in jobs:
-            counts = job.get("counts", {})
-            state = "cancelled" if job.get("cancelled") else "finished"
-            self._line(
-                self.activity_body,
-                f"{job.get('finished', '?')}   {state}   "
+        for index, job in enumerate(jobs):
+            if not isinstance(job, dict):
+                continue
+            counts = job.get("counts")
+            if not isinstance(counts, dict):
+                counts = {}
+            cancelled = bool(job.get("cancelled"))
+            state = "cancelled" if cancelled else "finished"
+            color = PALETTE["yellow"] if cancelled else PALETTE["green"]
+
+            row = ctk.CTkFrame(
+                self.activity_body, fg_color=PALETTE["surface_high"],
+                corner_radius=RADIUS_MD,
+            )
+            row.pack(fill="x", pady=(0 if index == 0 else 6, 0))
+
+            ctk.CTkLabel(row, text="\u25cf", text_color=color,
+                         font=font(9), width=16).pack(side="left", anchor="n",
+                                                      padx=(12, 4),
+                                                      pady=(14, 0))
+            text_col = ctk.CTkFrame(row, fg_color="transparent")
+            text_col.pack(side="left", fill="x", expand=True, pady=8)
+            label(
+                text_col,
+                f"{job.get('finished', '?')}   {state}",
+                size=11, weight="bold", color=PALETTE["text"], anchor="w",
+            ).pack(anchor="w")
+            label(
+                text_col,
                 f"{counts.get('completed', 0)} fixed, "
                 f"{counts.get('skipped', 0)} skipped, "
                 f"{counts.get('failed', 0)} failed",
-                font_size=10,
-            )
+                size=10, color=PALETTE["text_muted"], anchor="w",
+            ).pack(anchor="w")
+
+            chip(row, state, color, background=PALETTE["surface_high"]).pack(
+                side="right", padx=10)
