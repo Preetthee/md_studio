@@ -1,6 +1,49 @@
 # MD Studio — Session Handoff (2026-12-23)
 
-> **STATUS UPDATE (2027-01-01, latest): Python desktop UX pass — mobile-style
+> **STATUS UPDATE (2027-01-02, latest): v2.0.0 RELEASED** (Python desktop v2
+> + native Android v2). Preetthee gave the go-ahead after the desktop UX
+> pass; tag `v2.0.0` is at `a504a70`, release:
+> https://github.com/Preetthee/md_studio/releases/tag/v2.0.0
+> - **CI release changes (`98bc320`, `a504a70`):** `.github/workflows/android.yml`
+>   now builds the native Android v2 Gradle release APK (`android/`,
+>   `:app:assembleRelease`, JDK 21, runner Android SDK) instead of the legacy
+>   Kivy build, verifies its signature/version, and uploads
+>   `MD-Studio-<tag>-android.apk`; it has a `dry_run` input for build checks.
+>   The `android-actions/setup-android@v3` action failed (`sdkmanager tools`
+>   package no longer exists), so the workflow uses the runner's
+>   `/usr/local/lib/android/sdk` directly and accepts licenses. The release
+>   workflow notes were rewritten for v2.0.0 (desktop Python 2.0.0 + native
+>   Android 2.0.0; Rust exe not included this release, `rust_app` unchanged
+>   at 1.6.1). Release body was reformatted cleanly via the API after the
+>   workflow created it (the Windows PowerShell here-string doubled blank
+>   lines).
+> - **CI verification:** Android dry run `53203873865` success before
+>   tagging (release APK signed with stable cert `4e34b531…f96007`,
+>   versionName `2.0.0`, versionCode `200000001`, package
+>   `org.preetthee.mdstudio`). Release workflow run `53204407573` success;
+>   Android release workflow run `53204556722` success.
+> - **Release assets (all uploaded, sha256 matches GitHub digest):**
+>   - `MD-Studio-Setup-2.0.0.exe` — 18,249,502 bytes, sha256
+>     `750f8b05fc28c1d8aa0205083bfe0c1c78806d01e4f1c400cd63ce78becfbc46`;
+>     ProductVersion `2.0.0`.
+>   - `MD-Studio-v2.0.0-windows-portable.zip` — 23,477,700 bytes, sha256
+>     `783b9522cc617bcc371ccd3fbf3ccd871380ce71ef7ad01ac2074163c584e676`;
+>     `MD Studio/version.txt` = `2.0.0`; extracted build launched to the
+>     MD Studio window and exited cleanly (code 0).
+>   - `MD-Studio-v2.0.0-macos-arm64.zip` — 19,826,777 bytes, sha256
+>     `ff8da9e81934dedc336bc80936962b27529a10051aecc1981467fb958d384c10`;
+>     `version.txt` = `2.0.0`.
+>   - `MD-Studio-v2.0.0-macos-intel.zip` — 21,232,917 bytes, sha256
+>     `aa4746cff8783cbb6d45f5c4c19ab98f375155002b9c7df1b9caf4dda80aa5fe`;
+>     `version.txt` = `2.0.0`.
+>   - `MD-Studio-v2.0.0-android.apk` — 18,143,175 bytes, sha256
+>     `0e6e621b33fc10e9466423d7e26f66f4be50197b17a0a3da95b273d057bcbdba`;
+>     native Android v2 release APK, zips intact, signed with stable key.
+> - **Still pending/user-side:** real-device Android checks (SAF picker,
+>   thumbnails, batch/restore, theme/settings, upgrade over v1.6.1), README
+>   screenshots still show the pre-v2 UI.
+
+> **STATUS UPDATE (2027-01-01, Python desktop UX pass):** mobile-style
 > multi-select, smooth resizing, animations, async restore; exe rebuilt
 > (2.0.0, local only — NOT released).** Preetthee asked for multi-file
 > selection, smoother window resizing, and smooth UI transitions in the

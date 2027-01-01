@@ -36,8 +36,9 @@
 | N2 — Rust grid view + thumbnails | Preetthee plan 2026-12-27 | `rust_app/*` | **Implemented — awaiting on-device acceptance** |
 | S1 — Sentry crash reporting | Preetthee request 2026-12-27 | `utils/telemetry.py`, `config.py`, `main.py`, `androidui/app.py`, `ui/main_window.py`, `buildozer.spec`, `requirements.txt` | **Implemented — verified by test error** |
 | N3 — Android history viewer | Preetthee plan 2026-12-27 | `androidui/app.py`, `androidui/flow.py` | **Implemented — awaiting on-device acceptance** |
-| P1 — Python desktop Charcoal & Amber UI + crash-proofing | Preetthee request 2026-12-31 | `config.py`, `main.py`, `ui/theme.py`, `ui/*`, `utils/telemetry.py`, `utils/logger.py`, `utils/settings.py`, `scripts/build_exe.ps1` | **Implemented — local exe 2.0.0 rebuilt, not released** |
-| P2 — Python desktop multi-select, resize perf, animations, async restore | Preetthee request 2027-01-01 | `core/metadata.py`, `ui/file_browser.py`, `ui/main_window.py`, `ui/monitor_panel.py`, `ui/sidebar.py`, `ui/theme.py` | **Implemented — local exe 2.0.0 rebuilt, not released** |
+| P1 — Python desktop Charcoal & Amber UI + crash-proofing | Preetthee request 2026-12-31 | `config.py`, `main.py`, `ui/theme.py`, `ui/*`, `utils/telemetry.py`, `utils/logger.py`, `utils/settings.py`, `scripts/build_exe.ps1` | **Implemented — released in v2.0.0** |
+| P2 — Python desktop multi-select, resize perf, animations, async restore | Preetthee request 2027-01-01 | `core/metadata.py`, `ui/file_browser.py`, `ui/main_window.py`, `ui/monitor_panel.py`, `ui/sidebar.py`, `ui/theme.py` | **Implemented — released in v2.0.0** |
+| R1 — v2.0.0 release (desktop v2 + native Android v2) | Preetthee go-ahead 2027-01-02 | `.github/workflows/android.yml`, `.github/workflows/release.yml`, `HANDOFF.md`, `MILESTONES.md` | **Released — tag v2.0.0** |
 
 ## Phase H - Native Android v2 rewrite (Kotlin + Jetpack Compose, implemented 2026-12-30; on-device verification pending)
 
@@ -214,6 +215,41 @@ Python desktop app (`main.py` + `ui/`, CustomTkinter). `android/`,
 - **Not done yet:** publishing the desktop 2.0.0 exe (waits for
   Preetthee's explicit go-ahead); README screenshots; real-device Android
   testing remains pending.
+
+## Release v2.0.0 - Python desktop v2 + native Android v2 (released 2027-01-02)
+
+Preetthee approved the next git release after the desktop UX pass. Tag
+`v2.0.0` at `a504a70`; release
+https://github.com/Preetthee/md_studio/releases/tag/v2.0.0.
+
+- **CI changes:** `android.yml` now builds the native Android v2 Gradle
+  release APK (JDK 21 + runner Android SDK, `:app:assembleRelease`), verifies
+  signature/version, and uploads `MD-Studio-<tag>-android.apk`; it supports
+  `dry_run` for build-only checks. The old Kivy buildozer job was replaced
+  for release assets. `release.yml` notes were rewritten for v2.0.0
+  (desktop Python 2.0.0 + native Android 2.0.0; Rust exe omitted, crate
+  unchanged at 1.6.1).
+- **CI runs:** Android dry run `53203873865` success; Release
+  `53204407573` success; Android release `53204556722` success.
+- **Assets:**
+  - `MD-Studio-Setup-2.0.0.exe` — 18,249,502 bytes, sha256
+    `750f8b05fc28c1d8aa0205083bfe0c1c78806d01e4f1c400cd63ce78becfbc46`.
+  - `MD-Studio-v2.0.0-windows-portable.zip` — 23,477,700 bytes, sha256
+    `783b9522cc617bcc371ccd3fbf3ccd871380ce71ef7ad01ac2074163c584e676`.
+  - `MD-Studio-v2.0.0-macos-arm64.zip` — 19,826,777 bytes, sha256
+    `ff8da9e81934dedc336bc80936962b27529a10051aecc1981467fb958d384c10`.
+  - `MD-Studio-v2.0.0-macos-intel.zip` — 21,232,917 bytes, sha256
+    `aa4746cff8783cbb6d45f5c4c19ab98f375155002b9c7df1b9caf4dda80aa5fe`.
+  - `MD-Studio-v2.0.0-android.apk` — 18,143,175 bytes, sha256
+    `0e6e621b33fc10e9466423d7e26f66f4be50197b17a0a3da95b273d057bcbdba`.
+- **Verification:** all five asset digests match GitHub's sha256; Windows
+  portable zip `version.txt` = `2.0.0` and extracted build launches/exits 0;
+  Setup ProductVersion `2.0.0`; macOS zips `version.txt` = `2.0.0`;
+  Android APK signed with stable cert `4e34b531…f96007`, package
+  `org.preetthee.mdstudio`, versionName `2.0.0`, versionCode `200000001`.
+  Release body cleaned via API after creation.
+- **Remaining user-side:** real-device Android checks and refreshed README
+  screenshots.
 
 ## Next milestones (planned 2026-12-27, Preetthee-approved ordering)
 
