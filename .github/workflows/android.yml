@@ -1,32 +1,33 @@
 name: Android APK
 
-# Builds the Android debug APK (Phase F) and attaches it to the release.
+# Builds the native Android v2 app (Kotlin + Jetpack Compose, android/) and
+# attaches the release APK to the GitHub release.
 #
-# NOTE on triggers: the release workflow creates the GitHub Release with
-# `gh` + GITHUB_TOKEN, and GitHub does NOT fire `release: published`
-# workflows for events caused by GITHUB_TOKEN. So release.yml dispatches
-# this workflow explicitly (workflow_dispatch IS allowed through
-# GITHUB_TOKEN) with the tag as input, after `gh release create`. The
-# `release: published` trigger remains for manually published releases.
-# The checkout uses the input tag (or the optional `ref` input, e.g. "main"
-# for feedback builds from newer sources) so the APK is built from the
-# requested sources while still attaching to the release tag.
+# Triggers:
+#   - release.yml dispatches this workflow explicitly after creating the
+#     release (releases created with GITHUB_TOKEN do not fire the
+#     `release: published` event).
+#   - workflow_dispatch can also run it manually; pass ref="main" and
+#     dry_run=true to verify the Gradle build without uploading.
+# The checkout uses the input tag (or the release tag on release events)
+# unless `ref` overrides it.
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to attach the APK to (e.g. v1.4.0)
+        description: Release tag to attach the APK to (e.g. v2.0.0)
         required: true
         type: string
       ref:
-        description: >-
-          Branch or commit to build the sources from (defaults to the tag).
-          Set "main" to rebuild a released tag's APK from newer sources
-          for feedback; the APK still attaches to `tag` and keeps the tag's
-          version number.
+        description: Branch or commit to build from (defaults to the tag)
         required: false
         type: string
+      dry_run:
+        description: Build only (do not upload the APK to the release)
+        required: false
+        default: false
+        type: boolean
   release:
     types: [published]
 
@@ -35,9 +36,9 @@ permissions:
 
 jobs:
   android:
-    name: Build Android APK
+    name: Build Android v2 APK
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 90
 
     steps:
       - name: Resolve the release tag and source ref
@@ -45,7 +46,6 @@ jobs:
         run: |
           TAG="${{ inputs.tag }}"
           if [ -z "$TAG" ]; then
-            # release event: ref_name is the tag itself
             TAG="$GITHUB_REF_NAME"
           fi
           REF="${{ inputs.ref }}"
@@ -55,194 +55,56 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
 
-      - name: Check out the tagged sources
+      - name: Check out the sources
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.tag.outputs.ref }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
         with:
-          python-version: "3.12"
+          distribution: temurin
+          java-version: "21"
 
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            zip unzip git autoconf libtool pkg-config ccache \
-            zlib1g-dev cmake libffi-dev libssl-dev libltdl-dev
-          # libltdl-dev: the libffi recipe's configure.ac needs
-          # LT_SYS_SYMBOL_USCORE, which autoconf only finds with it
-          # installed (kivy/buildozer#1960).
-          # ncurses dev libs: pinned names disappear on newer Ubuntu
-          # releases (e.g. libtinfo5 on 26.04); fall back to the
-          # versionless metapackages.
-          sudo apt-get install -y --no-install-recommends \
-            libncurses5-dev libncursesw5-dev libtinfo5 \
-            || sudo apt-get install -y --no-install-recommends \
-               libncurses-dev libtinfo-dev
-          # JDK 17 is what p4a targets; newer runners may only have 21+.
-          sudo apt-get install -y --no-install-recommends openjdk-17-jdk \
-            || sudo apt-get install -y --no-install-recommends openjdk-21-jdk
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Install buildozer
-        run: |
-          python -m pip install --upgrade pip
-          pip install buildozer cython
-
-      - name: Point JAVA_HOME at the installed JDK
-        # The runner's default JAVA_HOME is Java 25, which p4a's Gradle
-        # may not support; pick the JDK the workflow installed (17, else
-        # 21) explicitly rather than trusting the PATH javac.
-        run: |
-          for d in /usr/lib/jvm/temurin-17-jdk-amd64 \
-                   /usr/lib/jvm/temurin-21-jdk-amd64; do
-            if [ -d "$d" ]; then
-              echo "JAVA_HOME=$d" >> "$GITHUB_ENV"
-              "$d/bin/java" -version
-              exit 0
-            fi
-          done
-          echo "No temurin 17/21 JDK found; keeping default JAVA_HOME"
-
-      - name: Patch buildozer to skip rc build-tools
-        # buildozer picks the highest version listed by `sdkmanager
-        # --list`; Google currently lists build-tools;38.0.0rc2, which
-        # sdkmanager then refuses to install by name ("Failed to find
-        # package"). Prefer the newest STABLE build-tools instead.
-        run: |
-          python - <<'PY'
-          import buildozer.targets.android as ta
-          path = ta.__file__
-          src = open(path, encoding="utf-8").read()
-          old = "latest_v_build_tools = sorted(available_v_build_tools)[-1]"
-          new = ("stable_tools = [v for v in available_v_build_tools"
-                 " if \"rc\" not in str(v)]\n"
-                 "        latest_v_build_tools = sorted(stable_tools"
-                 " or available_v_build_tools)[-1]")
-          if old not in src:
-              raise SystemExit("buildozer patch anchor not found in " + path)
-          open(path, "w", encoding="utf-8").write(src.replace(old, new, 1))
-          print("patched", path)
-          PY
-
-      - name: Use the CI buildozer.spec and keystore from the workflow branch
-        # The app sources are checked out at the release tag, but CI
-        # infrastructure (buildozer.spec pins, e.g. p4a.branch/commit)
-        # lives on the branch the workflow was dispatched from. Restore
-        # the spec — and the stable debug keystore that keeps APK
-        # signatures consistent across releases — from that commit so tag
-        # builds get current CI pins; the version rewrite below still
-        # applies to the spec.
-        run: |
-          git fetch --depth 1 origin "$GITHUB_SHA"
-          git checkout "$GITHUB_SHA" -- buildozer.spec mdstudio-debug.keystore
-
-      - name: Set APK version from the release tag
+      - name: Set versionName from the release tag
         run: |
           VERSION="${{ steps.tag.outputs.tag }}"
           VERSION="${VERSION#v}"
-          sed -i "s/^version = .*/version = ${VERSION}/" buildozer.spec
-          grep '^version' buildozer.spec
+          sed -i -E "s/versionName = \"[^\"]*\"/versionName = \"$VERSION\"/" android/app/build.gradle.kts
+          grep -nE 'version(Name|Code)' android/app/build.gradle.kts
 
-      - name: Pre-accept Android SDK licenses
-        # buildozer downloads its own SDK into ~/.buildozer and then runs
-        # sdkmanager; without an accepted licence every package install is
-        # silently skipped ("license is not accepted"), which previously
-        # ended the build at "Aidl not found". Pre-create the same SDK
-        # layout buildozer would use and accept all licences up front.
+      - name: Build release APK
+        working-directory: android
         run: |
-          SDK="$HOME/.buildozer/android/platform/android-sdk"
-          mkdir -p "$SDK"
-          curl -sLo /tmp/commandlinetools.zip \
-            https://dl.google.com/android/repository/commandlinetools-linux-6514223_latest.zip
-          unzip -q /tmp/commandlinetools.zip -d "$SDK"
-          if [ ! -x "$SDK/tools/bin/sdkmanager" ] \
-             && [ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
-            mkdir -p "$SDK/tools/bin"
-            ln -sf "$SDK/cmdline-tools/latest/bin/sdkmanager" \
-              "$SDK/tools/bin/sdkmanager"
-          fi
-          test -x "$SDK/tools/bin/sdkmanager"
-          yes | "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" --licenses
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Build debug APK
-        # p4a's Gradle template only wires signing configs for release
-        # builds (P4A_RELEASE_*); the debug build type is empty, so the
-        # APK comes out signed with the runner's auto-generated
-        # ~/.android/debug.keystore — a fresh certificate every run, which
-        # makes Android refuse upgrades ("App not installed as package
-        # conflicts with an existing package"). The next step re-signs with
-        # the repo's stable keystore instead.
-        run: buildozer -v android debug
-
-      - name: Re-sign with the stable keystore
-        # Gradle signed the APK with the runner's auto-generated debug key
-        # (v2/v3 schemes only). apksigner APPENDS its signer to an existing
-        # v2 block rather than replacing it, so first strip the APK Signing
-        # Block — pure byte surgery: the block sits between the file data
-        # and the central directory as
-        # [u64 size = total-8][pairs][u64 size copy][magic 16], so removing
-        # it only requires fixing the EOCD's central-directory offset.
-        # Then sign fresh with the committed keystore; apksigner verify
-        # prints the certificate so the log proves which key signed.
-        # (Strip + re-sign validated end-to-end locally against a real
-        # CI-built APK before this change landed.)
+      - name: Prepare APK asset
+        id: prepare
         run: |
-          SDK="$HOME/.buildozer/android/platform/android-sdk"
-          BT=$(ls "$SDK/build-tools" | grep -vi rc | sort -V | tail -1)
-          test -x "$SDK/build-tools/$BT/apksigner" || { echo "apksigner not found in build-tools $BT"; exit 1; }
-          APK=$(ls bin/*-debug.apk | head -1)
-          python - "$APK" <<'PY'
-          import struct
-          import sys
-          import zipfile
+          TAG="${{ steps.tag.outputs.tag }}"
+          ASSET="MD-Studio-${TAG}-android.apk"
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk "out/$ASSET"
+          sha256sum "out/$ASSET"
+          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
 
-          path = sys.argv[1]
-          data = open(path, "rb").read()
-          magic = b"APK Sig Block 42"
-          idx = data.find(magic)
-          if idx < 0:
-              print("no APK Signing Block; nothing to strip")
-              sys.exit(0)
-          eocd = data.rfind(b"PK\x05\x06")
-          assert eocd > 0, "no EOCD found"
-          cd_size, cd_off = struct.unpack_from("<II", data, eocd + 12)
-          assert cd_off + cd_size <= eocd, "EOCD sanity check failed"
-          assert cd_off - idx == 16, \
-              f"magic not directly before the CD (gap {cd_off - idx})"
-
-          # The block starts with a u64 whose value equals total size - 8;
-          # a copy of the same value sits 8 bytes before the magic. Find
-          # the start with the size equation; the copy guards against
-          # false hits.
-          dup = struct.unpack_from("<Q", data, idx - 8)[0]
-          start = next((p for p in range(cd_off - 24,
-                                        cd_off - 24 - (1 << 20), -1)
-                        if struct.unpack_from("<Q", data, p)[0] == dup
-                        and p + dup + 8 == cd_off), None)
-          assert start is not None, "APK Signing Block start not found"
-          total = cd_off - start
-          out = bytearray(data[:start] + data[cd_off:])
-          struct.pack_into("<I", out, eocd - total + 16, start)
-          open(path, "wb").write(out)
-
-          zf = zipfile.ZipFile(path)
-          assert zf.testzip() is None, "stripped APK failed zip integrity"
-          n = len(zf.namelist())
-          zf.close()
-          print(f"stripped {total} bytes of APK Signing Block; "
-                f"zip integrity OK ({n} entries)")
-          PY
-          "$SDK/build-tools/$BT/apksigner" sign \
-            --ks mdstudio-debug.keystore \
-            --ks-pass pass:mdstudio \
-            --ks-key-alias mdstudio \
-            --key-pass pass:mdstudio \
-            --out "$APK" "$APK"
-          "$SDK/build-tools/$BT/apksigner" verify --print-certs --verbose "$APK" | head -40
+      - name: Verify APK signature and version
+        run: |
+          APK="out/${{ steps.prepare.outputs.asset }}"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner | grep -vi rc | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | head -20
+          AAPT=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name aapt2 | grep -vi rc | sort -V | tail -1)
+          "$AAPT" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label)" | head -10
 
       - name: Upload APK to the release
+        if: ${{ inputs.dry_run != true }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ steps.tag.outputs.tag }}" bin/*-debug.apk --clobber
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          ASSET="${{ steps.prepare.outputs.asset }}"
+          gh release upload "$TAG" "out/$ASSET" --clobber
