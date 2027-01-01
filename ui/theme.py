@@ -10,6 +10,9 @@ rebuild-on-theme-change flow (MainWindow._rebuild_ui) picks up the light or
 dark tokens automatically.
 """
 
+import os
+import time
+
 import customtkinter as ctk
 
 from config import PALETTE
@@ -292,3 +295,122 @@ def safe_format_dt(value, pattern: str = "%Y-%m-%d %H:%M:%S",
         return value.strftime(pattern)
     except (AttributeError, ValueError, OSError):
         return default
+
+
+# Motion / transitions --------------------------------------------------------
+# Small, self-cancelling Tk `after` animations. Every helper guards against a
+# widget being destroyed mid-transition (theme rebuild, window close) so a
+# transition can never raise into a Tk callback. Set
+# MD_STUDIO_DISABLE_ANIMATIONS=1 to make transitions snap instantly (useful
+# for automated smoke tests and reduced-motion setups).
+ANIM_INTERVAL_MS = 16
+_ANIM_JOBS: dict = {}
+
+
+def animations_enabled() -> bool:
+    """False when transitions are disabled via the environment."""
+    value = os.environ.get("MD_STUDIO_DISABLE_ANIMATIONS", "")
+    return value.strip().lower() not in ("1", "true", "yes", "on")
+
+
+def ease_out_cubic(t: float) -> float:
+    """Fast start, gentle settle: the standard M3 expressive easing."""
+    t = max(0.0, min(1.0, float(t)))
+    return 1.0 - (1.0 - t) ** 3
+
+
+def cancel_animation(widget, key: str = "default") -> None:
+    """Cancel a pending animation on `widget` identified by `key`."""
+    if widget is None:
+        return
+    job_key = (widget, key)
+    after_id = _ANIM_JOBS.pop(job_key, None)
+    if after_id is None:
+        return
+    try:
+        widget.after_cancel(after_id)
+    except Exception:
+        pass
+
+
+def animate(widget, key: str, duration_ms: int, on_frame,
+            on_done=None, interval_ms: int = ANIM_INTERVAL_MS,
+            easing=ease_out_cubic) -> None:
+    """Run `on_frame(eased_progress)` from 0..1 over `duration_ms`.
+
+    Only the latest animation for `(widget, key)` runs; starting a new one
+    cancels the previous. Frames stop silently if the widget disappears.
+    """
+    cancel_animation(widget, key)
+    if widget is None:
+        return
+    try:
+        if not widget.winfo_exists():
+            return
+    except Exception:
+        return
+
+    if duration_ms <= 0 or not animations_enabled():
+        try:
+            on_frame(1.0)
+            if on_done is not None:
+                on_done()
+        except Exception:
+            pass
+        return
+
+    job_key = (widget, key)
+    started = time.perf_counter()
+    duration = max(0.001, float(duration_ms) / 1000.0)
+
+    def tick():
+        _ANIM_JOBS.pop(job_key, None)
+        try:
+            if not widget.winfo_exists():
+                return
+        except Exception:
+            return
+        raw = min(1.0, (time.perf_counter() - started) / duration)
+        try:
+            on_frame(easing(raw))
+        except Exception:
+            # Widget torn down or color invalid: drop this transition only.
+            return
+        if raw >= 1.0:
+            if on_done is not None:
+                try:
+                    on_done()
+                except Exception:
+                    pass
+            return
+        try:
+            _ANIM_JOBS[job_key] = widget.after(interval_ms, tick)
+        except Exception:
+            pass
+
+    try:
+        on_frame(easing(0.0))
+    except Exception:
+        return
+    try:
+        _ANIM_JOBS[job_key] = widget.after(interval_ms, tick)
+    except Exception:
+        _ANIM_JOBS.pop(job_key, None)
+
+
+def animate_number(widget, key: str, start: float, end: float,
+                   duration_ms: int, on_value, on_done=None) -> None:
+    """Tween a numeric value from `start` to `end` with easing."""
+    def frame(progress: float):
+        on_value(start + (end - start) * progress)
+    animate(widget, key, duration_ms, frame, on_done=on_done)
+
+
+def animate_color(widget, option: str, start: str, end: str,
+                  duration_ms: int = 160, on_done=None) -> None:
+    """Tween a widget color option (e.g. fg_color, text_color) by hex blend."""
+    def frame(progress: float):
+        # mix(a, b, amount) returns b at 0 and a at 1, so pass `end` first:
+        # progress 0 must render `start` and progress 1 must land on `end`.
+        widget.configure(**{option: mix(end, start, progress)})
+    animate(widget, f"color:{option}", duration_ms, frame, on_done=on_done)

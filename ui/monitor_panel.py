@@ -37,7 +37,9 @@ from core.processor import (
 from ui.theme import (
     RADIUS_LG,
     RADIUS_MD,
+    animate_number,
     button,
+    cancel_animation,
     card,
     checkbox,
     font,
@@ -64,11 +66,15 @@ class MonitorPanel(ctk.CTkFrame):
     """Configure and observe a metadata batch over the Explorer's file list."""
 
     def __init__(self, master, engine, files_provider, on_status=None,
-                 on_job_finished=None, on_backup_change=None):
+                 on_job_finished=None, on_backup_change=None,
+                 selected_files_provider=None):
         super().__init__(master, fg_color="transparent")
         self.engine = engine
         # Callable returning list[FileInfo] for the currently loaded folder.
         self.files_provider = files_provider
+        # Optional callable returning the Explorer's checked files. When
+        # wired, batches operate only on that selection (mobile-style).
+        self.selected_files_provider = selected_files_provider
         self.on_status = on_status
         # Called with the finished-job summary dict (history recording).
         self.on_job_finished = on_job_finished
@@ -97,8 +103,18 @@ class MonitorPanel(ctk.CTkFrame):
         self._counters = {COMPLETED: 0, FAILED: 0, SKIPPED: 0}
         self._log_tags_done: set[str] = set()
         self._log_line_count = 0
+        self._progress_value = 0.0
+        self._job_poll_id = None
+
+        # View-only restore runs on daemon workers so scanning a folder for
+        # .bak files or copying large media never blocks the UI thread.
+        self._restore_busy = False
+        self._restore_queue = None
+        self._restore_poll_id = None
+        self._restore_generation = 0
 
         self._build()
+        self.refresh_scope()
 
     # --- construction -----------------------------------------------------------
 
@@ -114,6 +130,11 @@ class MonitorPanel(ctk.CTkFrame):
         header = ctk.CTkFrame(config_card, fg_color="transparent")
         header.pack(fill="x", padx=16, pady=(14, 4))
         overline(header, "Job setup").pack(side="left")
+        self.scope_label = ctk.CTkLabel(
+            header, text="", text_color=PALETTE["text_muted"],
+            font=font(10, "bold"),
+        )
+        self.scope_label.pack(side="right")
 
         source_row = ctk.CTkFrame(config_card, fg_color="transparent")
         source_row.pack(fill="x", padx=16, pady=(6, 8))
@@ -202,67 +223,202 @@ class MonitorPanel(ctk.CTkFrame):
     # --- restore-backup (user-requested) -----------------------------------------
 
     def _restore_backups(self):
-        """Copy every X.bak sibling back over X in the loaded folder(s).
+        """Offer to copy X.bak siblings back over X for the current scope.
 
-        Runs on the UI thread: restore copies whole files with copy2, but
-        the backups MD Studio creates sit beside the media files the user
-        selected, which is a bounded set. Both the restore and the optional
-        .bak cleanup are confirmed with dialogs.
+        Selection-aware (only selected files when any are checked, else the
+        loaded folder) and asynchronous: the backup search, restore copies and
+        optional .bak cleanup run on daemon workers, with the confirmation
+        dialogs and log updates on the UI thread.
         """
+        if self._restore_busy:
+            self._log("A restore is already in progress.")
+            return
         try:
-            files = list(self.files_provider() or [])
+            try:
+                all_files = list(self.files_provider() or [])
+            except Exception:
+                all_files = []
+            selected = []
+            if self.selected_files_provider is not None:
+                try:
+                    selected = list(self.selected_files_provider() or [])
+                except Exception:
+                    selected = []
+            files = selected if selected else all_files
             if not files:
                 self._log("Restore needs a loaded folder \u2014 open one in File "
                           "Explorer first.")
                 return
 
             directories = sorted({str(item.path.parent) for item in files})
-            pairs = find_backups(directories)
-            if not pairs:
-                self._log("No .bak backups found for the loaded folder's media "
-                          "files.")
-                return
-
-            missing = sum(1 for original, _ in pairs if not original.exists())
-            detail = (f"Restore {len(pairs)} backup file(s) over their "
-                      f"originals?")
-            if missing:
-                detail += (f"\n{missing} original(s) are missing and will be "
-                           f"recreated.")
-            if not messagebox.askyesno("Restore backups", detail):
-                self._log("Restore cancelled.")
-                return
-
-            result = restore_backups(pairs)
-            for error in result["errors"]:
-                self._log(f"\u2717 {error}", color=PALETTE["red"])
-            summary = (f"Restored {result['restored']} file(s), recreated "
-                       f"{result['recreated']} missing, failed "
-                       f"{result['failed']}.")
-            self._log(summary,
-                      color=PALETTE["green"] if result["failed"] == 0
-                      else PALETTE["yellow"])
-
-            if result["restored"] + result["recreated"] == 0:
-                return
-
-            # User's choice on cleanup: the backups stay by default so the
-            # restore can be repeated; deleting is offered once, here.
-            if messagebox.askyesno("Restore backups",
-                                   "Delete the .bak files now?"):
-                deleted = 0
-                for _original, backup in pairs:
-                    try:
-                        backup.unlink()
-                        deleted += 1
-                    except OSError:
-                        pass
-                self._log(f"Deleted {deleted} of {len(pairs)} .bak file(s).")
+            wanted = ({str(item.path).lower() for item in selected}
+                      if selected else None)
+            scope_note = (f" for {len(selected)} selected file(s)"
+                          if selected else "")
+            self._begin_restore_task(
+                self._restore_find_worker,
+                (directories, wanted, scope_note),
+            )
         except Exception as exc:
             telemetry.capture_exception(exc)
             logger.error("Restore backups failed: %s", exc)
+            self._restore_busy = False
             self._log("Restore failed; see the log for details.",
                       color=PALETTE["red"])
+
+    def _begin_restore_task(self, target, args):
+        """Run one restore stage on a worker and start polling its result."""
+        self._restore_busy = True
+        self._restore_generation += 1
+        generation = self._restore_generation
+        results: "queue.Queue" = queue.Queue()
+        self._restore_queue = results
+        try:
+            threading.Thread(
+                target=target, args=(generation, results, *args),
+                daemon=True,
+            ).start()
+        except Exception as exc:
+            telemetry.capture_exception(exc)
+            logger.error("Could not start restore worker: %s", exc)
+            self._restore_busy = False
+            self._log("Restore could not start; see the log for details.",
+                      color=PALETTE["red"])
+            return False
+        self._schedule_restore_poll()
+        return True
+
+    def _schedule_restore_poll(self):
+        if self._restore_poll_id is not None:
+            return
+        try:
+            self._restore_poll_id = self.after(60, self._poll_restore)
+        except Exception:
+            self._restore_poll_id = None
+
+    def _restore_find_worker(self, generation, results, directories, wanted,
+                             scope_note):
+        try:
+            pairs = find_backups(directories)
+            if wanted is not None:
+                pairs = [pair for pair in pairs
+                         if str(pair[0]).lower() in wanted]
+            results.put((generation, "found", (pairs, scope_note)))
+        except Exception as exc:
+            telemetry.capture_exception(exc)
+            logger.error("Backup search failed: %s", exc)
+            results.put((generation, "error",
+                         "Could not search for backups; see the log for details."))
+
+    def _restore_worker(self, generation, results, pairs):
+        try:
+            result = restore_backups(pairs)
+            results.put((generation, "restored", (pairs, result)))
+        except Exception as exc:
+            telemetry.capture_exception(exc)
+            logger.error("Restore backups failed: %s", exc)
+            results.put((generation, "error",
+                         "Restore failed; see the log for details."))
+
+    def _restore_delete_worker(self, generation, results, pairs):
+        deleted = 0
+        for _original, backup in pairs:
+            try:
+                backup.unlink()
+                deleted += 1
+            except OSError:
+                pass
+        results.put((generation, "deleted", (deleted, len(pairs))))
+
+    def _poll_restore(self):
+        self._restore_poll_id = None
+        if not self._restore_busy:
+            return
+        try:
+            if not self.winfo_exists():
+                self._restore_busy = False
+                return
+        except Exception:
+            self._restore_busy = False
+            return
+        results = self._restore_queue
+        item = None
+        if results is not None:
+            try:
+                item = results.get_nowait()
+            except queue.Empty:
+                item = None
+            except Exception:
+                item = None
+        if item is None:
+            self._schedule_restore_poll()
+            return
+        try:
+            generation, kind, payload = item
+        except Exception:
+            self._restore_busy = False
+            return
+        if generation != self._restore_generation:
+            self._schedule_restore_poll()
+            return
+        try:
+            if kind == "found":
+                self._handle_restore_found(*payload)
+            elif kind == "restored":
+                self._handle_restore_restored(*payload)
+            elif kind == "deleted":
+                self._restore_busy = False
+                deleted, total = payload
+                self._log(f"Deleted {deleted} of {total} .bak file(s).")
+            else:
+                self._restore_busy = False
+                self._log(str(payload), color=PALETTE["red"])
+        except Exception as exc:
+            telemetry.capture_exception(exc)
+            logger.error("Restore result handling failed: %s", exc)
+            self._restore_busy = False
+            self._log("Restore failed; see the log for details.",
+                      color=PALETTE["red"])
+
+    def _handle_restore_found(self, pairs, scope_note):
+        if not pairs:
+            self._restore_busy = False
+            self._log("No .bak backups found"
+                      + (scope_note or
+                         " for the loaded folder's media files") + ".")
+            return
+        missing = sum(1 for original, _ in pairs if not original.exists())
+        detail = (f"Restore {len(pairs)} backup file(s){scope_note} over "
+                  f"their originals?")
+        if missing:
+            detail += (f"\n{missing} original(s) are missing and will be "
+                       f"recreated.")
+        if not messagebox.askyesno("Restore backups", detail):
+            self._restore_busy = False
+            self._log("Restore cancelled.")
+            return
+        self._begin_restore_task(self._restore_worker, (pairs,))
+
+    def _handle_restore_restored(self, pairs, result):
+        for error in result["errors"]:
+            self._log(f"\u2717 {error}", color=PALETTE["red"])
+        summary = (f"Restored {result['restored']} file(s), recreated "
+                   f"{result['recreated']} missing, failed "
+                   f"{result['failed']}.")
+        self._log(summary,
+                  color=PALETTE["green"] if result["failed"] == 0
+                  else PALETTE["yellow"])
+
+        if result["restored"] + result["recreated"] == 0:
+            self._restore_busy = False
+            return
+
+        # User's choice on cleanup: the backups stay by default so the
+        # restore can be repeated; deleting is offered once, here.
+        if messagebox.askyesno("Restore backups", "Delete the .bak files now?"):
+            self._begin_restore_task(self._restore_delete_worker, (pairs,))
+        else:
+            self._restore_busy = False
 
     def _build_progress_card(self):
         progress_card = card(self, corner_radius=RADIUS_LG)
@@ -325,14 +481,79 @@ class MonitorPanel(ctk.CTkFrame):
     def _selected_destinations(self) -> list[str]:
         return [tag for tag, var in self.dest_vars.items() if var.get()]
 
+    def _scope_snapshot(self) -> tuple[list, str]:
+        """Return (files to process, human scope text) for the selection.
+
+        With a selection provider wired, batches only cover the files
+        checked in File Explorer (`Select all` is the default after a scan,
+        matching the Android app). Without the provider, all loaded files
+        are used — the historical desktop behavior.
+        """
+        try:
+            all_files = list(self.files_provider() or [])
+        except Exception:
+            all_files = []
+        if self.selected_files_provider is None:
+            return all_files, f"all {len(all_files)} file(s)"
+        try:
+            selected = list(self.selected_files_provider() or [])
+        except Exception:
+            selected = []
+        if selected:
+            return selected, (f"{len(selected)} of {len(all_files)} "
+                              f"selected")
+        return [], f"none selected ({len(all_files)} loaded)"
+
+    def refresh_scope(self):
+        """Update the scope hint shown in the Job setup card header."""
+        try:
+            if self.running:
+                text = f"running \u00b7 {self.job_total} file(s)"
+            else:
+                _files, text = self._scope_snapshot()
+            self.scope_label.configure(text=f"Scope: {text}")
+        except Exception:
+            pass
+
+    def _set_progress_widget(self, value):
+        try:
+            self._progress_value = max(0.0, min(1.0, float(value)))
+            self.progress_bar.set(self._progress_value)
+        except Exception:
+            pass
+
+    def _set_progress(self, target: float, smooth: bool = True):
+        """Move the progress bar, easing between file events when enabled."""
+        try:
+            target = max(0.0, min(1.0, float(target)))
+        except (TypeError, ValueError):
+            return
+        if not smooth or abs(target - self._progress_value) < 0.0005:
+            cancel_animation(self.progress_bar, "progress")
+            self._set_progress_widget(target)
+            return
+        animate_number(
+            self.progress_bar, "progress", self._progress_value, target,
+            160, self._set_progress_widget,
+        )
+
     def _start(self):
         if self.running:
             return
         try:
-            files = list(self.files_provider() or [])
+            files, _scope_text = self._scope_snapshot()
             if not files:
-                self._log("No files to process \u2014 load a folder in File "
-                          "Explorer first.")
+                try:
+                    loaded = len(list(self.files_provider() or []))
+                except Exception:
+                    loaded = 0
+                if self.selected_files_provider is not None and loaded > 0:
+                    self._log("No files selected \u2014 tick files in File "
+                              "Explorer (or choose Select all) before "
+                              "starting.", color=PALETTE["yellow"])
+                else:
+                    self._log("No files to process \u2014 load a folder in "
+                              "File Explorer first.")
                 return
 
             destinations = self._selected_destinations()
@@ -358,17 +579,27 @@ class MonitorPanel(ctk.CTkFrame):
         self.job_started = time.perf_counter()
         self.job_total = len(files)
         self._counters = {COMPLETED: 0, FAILED: 0, SKIPPED: 0}
-        self.progress_bar.set(0)
+        cancel_animation(self.progress_bar, "progress")
+        self._set_progress_widget(0.0)
         self._set_counts(0, 0, 0)
         self._set_controls(running=True)
         self.progress_status.configure(
             text=f"Starting batch of {len(files)} file(s)...",
             text_color=PALETTE["yellow"],
         )
+        scope_note = ""
+        if self.selected_files_provider is not None:
+            try:
+                loaded = len(list(self.files_provider() or []))
+            except Exception:
+                loaded = len(files)
+            scope_note = f" [{len(files)} of {loaded} selected]"
         self._log(
             f"Batch started: source '{job.source_tag}' -> "
-            f"{', '.join(job.destinations)} on {len(files)} file(s)."
+            f"{', '.join(job.destinations)} on {len(files)} file(s)"
+            f"{scope_note}."
         )
+        self.refresh_scope()
         if self.on_status:
             self.on_status("Processing...", PALETTE["yellow"])
 
@@ -475,6 +706,7 @@ class MonitorPanel(ctk.CTkFrame):
 
     def _poll_events(self):
         """Drain worker events onto the widgets (UI thread only)."""
+        self._job_poll_id = None
         if not self.running or self.events is None:
             return
 
@@ -499,9 +731,9 @@ class MonitorPanel(ctk.CTkFrame):
 
         if self.running:
             try:
-                self.after(_POLL_MS, self._poll_events)
+                self._job_poll_id = self.after(_POLL_MS, self._poll_events)
             except Exception:
-                pass
+                self._job_poll_id = None
 
     def _handle_event(self, event):
         if not isinstance(event, dict):
@@ -543,7 +775,7 @@ class MonitorPanel(ctk.CTkFrame):
             self._log(f"{icon} {getattr(result, 'name', '?')}: "
                       f"{getattr(result, 'message', '')}", color=color)
             done = sum(self._counters.values())
-            self.progress_bar.set(min(1.0, done / max(1, self.job_total)))
+            self._set_progress(min(1.0, done / max(1, self.job_total)))
 
         elif kind == "finished":
             self._finish(event.get("summary") or {})
@@ -552,10 +784,8 @@ class MonitorPanel(ctk.CTkFrame):
         self.running = False
         self.processor = None
         self._set_controls(running=False)
-        try:
-            self.progress_bar.set(1.0)
-        except Exception:
-            pass
+        self._set_progress(1.0)
+        self.refresh_scope()
 
         if self.on_job_finished is not None:
             try:
@@ -645,6 +875,25 @@ class MonitorPanel(ctk.CTkFrame):
         except Exception:
             # Logging must never raise into the UI (window may be closing).
             pass
+
+    def destroy(self):
+        """Cancel timers/animations before Tk tears the panel down."""
+        self.running = False
+        for attr in ("_job_poll_id", "_restore_poll_id"):
+            after_id = getattr(self, attr, None)
+            if after_id is not None:
+                try:
+                    self.after_cancel(after_id)
+                except Exception:
+                    pass
+                setattr(self, attr, None)
+        self._restore_busy = False
+        self._restore_generation += 1
+        try:
+            cancel_animation(self.progress_bar, "progress")
+        except Exception:
+            pass
+        super().destroy()
 
 
 def _fmt_time(seconds: float) -> str:

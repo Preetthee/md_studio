@@ -37,6 +37,7 @@
 | S1 — Sentry crash reporting | Preetthee request 2026-12-27 | `utils/telemetry.py`, `config.py`, `main.py`, `androidui/app.py`, `ui/main_window.py`, `buildozer.spec`, `requirements.txt` | **Implemented — verified by test error** |
 | N3 — Android history viewer | Preetthee plan 2026-12-27 | `androidui/app.py`, `androidui/flow.py` | **Implemented — awaiting on-device acceptance** |
 | P1 — Python desktop Charcoal & Amber UI + crash-proofing | Preetthee request 2026-12-31 | `config.py`, `main.py`, `ui/theme.py`, `ui/*`, `utils/telemetry.py`, `utils/logger.py`, `utils/settings.py`, `scripts/build_exe.ps1` | **Implemented — local exe 2.0.0 rebuilt, not released** |
+| P2 — Python desktop multi-select, resize perf, animations, async restore | Preetthee request 2027-01-01 | `core/metadata.py`, `ui/file_browser.py`, `ui/main_window.py`, `ui/monitor_panel.py`, `ui/sidebar.py`, `ui/theme.py` | **Implemented — local exe 2.0.0 rebuilt, not released** |
 
 ## Phase H - Native Android v2 rewrite (Kotlin + Jetpack Compose, implemented 2026-12-30; on-device verification pending)
 
@@ -154,6 +155,65 @@ its Windows exe rebuilt. `rust_app/`, `androidui/`, `buildozer.spec` and
 - **Not done yet:** publishing the desktop 2.0.0 exe (waits for
   Preetthee's explicit go-ahead); README screenshots still show the prior
   UI; real-device Android testing remains pending.
+
+## Phase P2 - Python desktop UX pass: multi-select, resize perf, animations, async restore (implemented 2027-01-01; local exe 2.0.0, not released)
+
+Preetthee asked for mobile-style multi-file selection like the Android v2
+Files screen, lag-free window resizing, and smooth UI transitions in the
+Python desktop app (`main.py` + `ui/`, CustomTkinter). `android/`,
+`rust_app/`, `androidui/` and `buildozer.spec` were left untouched.
+
+- **Multi-select:** per-row and per-tile checkboxes matching Android v2;
+  toolbar has `Select all`, `Select mismatches`, `Clear`, and an
+  `N of M selected` label; every freshly scanned file starts selected so
+  batch-all still works. Selection is stored as a set of path keys
+  (`selected_paths`), independent of the preview `selected_file`, so it
+  survives view switches and grid reflow. Status bar counts selected files;
+  Monitor shows `Scope: M of N selected`. Monitor batches and Restore
+  Backups operate on checked files; starting a batch with loaded files and
+  an empty selection logs a yellow message instead of running.
+- **Date-status chips:** background worker (`read_metadata_json_many`,
+  25-file chunks) computes `mismatch` / `match` / `no date` per file from
+  `get_timestamp_fields` + `compare_timestamps`; chips in list rows and grid
+  tiles. `Select mismatches` re-applies after an in-flight check; finished
+  jobs trigger `refresh_mismatch_check`; selection is preserved.
+  `core/metadata.py::_matches` compares second-precision wall clocks and
+  accepts ExifTool's rounded-up second so fixed files report `match`
+  (parity with Android v2 `withNano(0)`).
+- **Resize performance:** debounced/coalesced `<Configure>` handling
+  (Explorer 220 ms, window 140 ms); canvas window resized only on actual
+  width/height change; scrollbar updates skipped while a resize is pending.
+  Grid reflow repositions existing tiles and keeps a bounded tile pool
+  around the viewport instead of rebuilding every tile; list keeps an
+  overscan band of rows. Explorer hides the 344 px Metadata Preview column
+  below an 880 px split width and restores it when widened; list header has
+  a DATE column aligned with rows.
+- **Animations:** `ui/theme.py` self-cancelling Tk `after` helpers
+  (`animate`, `animate_number`, `animate_color`, ease-out cubic,
+  `MD_STUDIO_DISABLE_ANIMATIONS=1` kill switch). Used for page slide-in
+  transitions (`place` with `pack` fallback), sidebar pill cross-fade,
+  status bar color tween, and Monitor progress easing; rapid inputs settle
+  on the final page/pill.
+- **Async restore:** backup search, restore copies and optional `.bak`
+  cleanup run on daemon workers with 60 ms polling and generation guards;
+  dialogs/log updates stay on the UI thread. Restore is scoped to selected
+  files (whole loaded folder only when none selected); busy guard refuses
+  re-entry; teardown cancels polls/animations.
+- **Verification:** `compileall` clean, `pyflakes` clean on changed files
+  (pre-existing warnings remain in untouched core modules); GUI smoke
+  45/45 PASS; integration 34/34 PASS (real ExifTool selected-only batch,
+  mismatch refresh, async restore scoping/deletion, disabled-animation
+  snaps, light/dark rebuild); fallback + exception hook regression PASS;
+  240-file bench: list resize 1.9 ms total over 18 steps, grid first pass
+  208 ms (tile creation) then 2.9 ms, bounded 42-tile pool; screenshots
+  reviewed at 1280/960.
+- **Build output (local, gitignored, not released):**
+  `dist/MD Studio/MD Studio.exe` 7,171,472 bytes, sha256
+  `4f2a2726…4c7039`, `version.txt` = `2.0.0`; frozen launch verified with
+  clean exit 0.
+- **Not done yet:** publishing the desktop 2.0.0 exe (waits for
+  Preetthee's explicit go-ahead); README screenshots; real-device Android
+  testing remains pending.
 
 ## Next milestones (planned 2026-12-27, Preetthee-approved ordering)
 

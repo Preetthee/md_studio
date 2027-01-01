@@ -4,7 +4,7 @@ Pure logic only — no UI imports. The engine (core.engines.MetadataEngine) is
 injected so tests can stub it out and any engine implementation works.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 # The four canonical date fields MD Studio cares about.
 TIMESTAMP_FIELDS = ("DateTimeOriginal", "CreateDate", "ModifyDate", "MediaCreateDate")
@@ -90,7 +90,21 @@ def _matches(file_date: datetime, embedded_value: str) -> "bool | None":
     parsed = _parse_embedded(embedded_value)
     if parsed is None:
         return None
-    return parsed.replace(tzinfo=None) == file_date.replace(tzinfo=None)
+    # Embedded EXIF/XMP/QuickTime dates only carry whole seconds; filesystem
+    # mtimes have sub-second precision. Compare whole-second wall clocks
+    # (Android v2 does the same with withNano(0)) so a freshly fixed file
+    # reports "match" instead of a permanent fractional-second mismatch.
+    #
+    # ExifTool's ``<FileModifyDate`` copy rounds the fractional second to the
+    # nearest whole second when writing EXIF, whereas Python's stat-derived
+    # FileInfo truncates it (same reason core.processor._values_equivalent
+    # allows a 1s tolerance). Accept the rounded-up second too so a file the
+    # app just fixed never reports a false "mismatch".
+    floor_second = file_date.replace(tzinfo=None, microsecond=0)
+    embedded = parsed.replace(tzinfo=None)
+    if embedded == floor_second:
+        return True
+    return bool(file_date.microsecond) and embedded == floor_second + timedelta(seconds=1)
 
 
 def _parse_embedded(value: str):

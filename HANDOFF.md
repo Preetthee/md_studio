@@ -1,6 +1,79 @@
 # MD Studio — Session Handoff (2026-12-23)
 
-> **STATUS UPDATE (2026-12-31, latest): Python desktop UI rebuilt
+> **STATUS UPDATE (2027-01-01, latest): Python desktop UX pass — mobile-style
+> multi-select, smooth resizing, animations, async restore; exe rebuilt
+> (2.0.0, local only — NOT released).** Preetthee asked for multi-file
+> selection, smoother window resizing, and smooth UI transitions in the
+> Python desktop app (`main.py` + `ui/`, CustomTkinter). `android/`,
+> `rust_app/`, `androidui/` and `buildozer.spec` were left untouched.
+> - **Multi-select (Android v2 parity):** every row/tile has a checkbox;
+>   toolbar adds `Select all`, `Select mismatches`, `Clear` and an
+>   `N of M selected` label. Freshly scanned files start selected so the
+>   existing batch-all workflow is unchanged. Selection is keyed by path so
+>   it survives list/grid switches and column reflow; a plain click still
+>   opens Metadata Preview. Status bar shows `N files · M selected`;
+>   Monitor's Job setup header shows `Scope: M of N selected`. Batches and
+>   Restore Backups act only on checked files (Restore falls back to the
+>   whole loaded folder only when nothing is checked); starting a batch
+>   with loaded files but an empty selection logs a yellow hint instead.
+> - **Date-status chips:** a background worker batch-reads metadata
+>   (`read_metadata_json_many`, chunks of 25) and flags each file as
+>   `mismatch`, `match` or `no date` via `get_timestamp_fields` /
+>   `compare_timestamps`; chips render in list rows and grid tiles.
+>   `Select mismatches` waits and re-applies if the check is still running;
+>   finished batches trigger a fresh check; selection survives the refresh.
+>   `core/metadata.py::_matches` now compares whole-second wall clocks
+>   (Android v2 `withNano(0)` parity) and accepts ExifTool's rounded-up
+>   second, so freshly fixed files report `match` instead of a permanent
+>   fraction mismatch.
+> - **Resize performance:** `<Configure>` events are coalesced with a
+>   trailing debounce (220 ms in Explorer, 140 ms window-level); the canvas
+>   window is resized only when its width/height actually changed and the
+>   scrollbar is left alone while a resize is pending. Grid reflow reuses
+>   and repositions existing tiles (bounded pool: 2 spans around the
+>   viewport) instead of destroying/rebuilding them; the list keeps an
+>   overscan band of rows. Explorer responsive layout hides the 344 px
+>   Metadata Preview column when the split is narrower than 880 px and
+>   re-packs it before the browser when widened. List header now includes a
+>   DATE column aligned with the row labels.
+> - **Animations:** lightweight self-cancelling Tk `after` helpers in
+>   `ui/theme.py` (ease-out cubic, `MD_STUDIO_DISABLE_ANIMATIONS=1` kill
+>   switch for tests/reduced motion). Used for page slide-in on navigation
+>   (`place` with `pack` fallback), sidebar active-pill cross-fade, status
+>   bar text/dot color tween, and Monitor progress-bar easing. Rapid
+>   navigation cancels stale transitions and always settles on the last
+>   page/pill.
+> - **Async restore:** Restore Backups now runs backup search, restore
+>   copies and optional `.bak` deletion on daemon workers with a 60 ms poll
+>   and a generation guard; only confirmation dialogs and log lines run on
+>   the UI thread. Re-entry while busy is refused; destroy/theme rebuild
+>   cancels polls and animations. Selected-only restore filters found
+>   backups to the selected originals and reports the scope in the confirm
+>   dialog.
+> - **Verification:** `compileall` clean; `pyflakes` clean on all changed
+>   files (remaining pyflakes notes are pre-existing unused imports in
+>   untouched `core/processor.py`, `core/verifier.py`, `core/engines/`).
+>   Source GUI smoke 45/45 PASS (selection, mismatch chips, queued
+>   mismatch select, grid reflow reuse, responsive layout, animations);
+>   extra integration 34/34 PASS including a real ExifTool batch on temp
+>   JPGs (selected b/d rewritten, unselected a/c untouched, backups only
+>   for selected, mismatch refresh flips only selected to `match`), async
+>   restore (worker thread confirmed, selected scope, delete only selected
+>   `.bak`, unselected `.bak` preserved, no-backup message), disabled
+>   animation snaps, light/dark rebuild; page-build fallback +
+>   main/thread exception hook regression PASS. 240-file resize bench:
+>   list `_apply_resize` 1.9 ms total over 18 resize steps; grid first
+>   cycle 208 ms total (tile creation), second cycle 2.9 ms, tile pool
+>   bounded at 42 tiles. Screenshots reviewed at 1280 and 960 widths.
+> - **Exe build (local, gitignored, not released):** `scripts\build_exe.ps1
+>   -Version 2.0.0` → `dist/MD Studio/MD Studio.exe` (7,171,472 bytes,
+>   sha256 `4f2a2726…4c7039`), `version.txt` = `2.0.0`. Frozen exe launched
+>   (ExifTool v13.64 connected) and exited cleanly with code 0.
+> - **Not done yet:** publishing the desktop 2.0.0 exe (waits for
+>   Preetthee's explicit go-ahead), refreshing README screenshots, and
+>   real-device Android testing.
+
+> **STATUS UPDATE (2026-12-31): Python desktop UI rebuilt
 > ("Charcoal & Amber" Material 3 Expressive), crash-proofed, and Windows
 > exe rebuilt (2.0.0, local only — NOT released).** Preetthee asked for
 > the Python desktop app (`main.py` + `ui/`, CustomTkinter) to match the

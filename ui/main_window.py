@@ -38,7 +38,10 @@ from ui.settings_panel import SettingsPanel
 from ui.sidebar import Sidebar
 from ui.theme import (
     RADIUS_LG,
+    animate,
+    animate_color,
     button,
+    cancel_animation,
     card,
     font,
     icon_disc,
@@ -99,11 +102,18 @@ class MainWindow(ctk.CTk):
 
         self.selected_file = None
         self.current_page = DEFAULT_PAGE
+        self._visible_page_key = None
+        self._status_label_color = None
+        self._status_dot_color = None
+        self._explorer_split = None
+        self._narrow_layout = False
+        self._responsive_after_id = None
 
         # Route unexpected callback errors to the log, Sentry and status bar.
         self.report_callback_exception = self._on_callback_error
 
         self.create_layout()
+        self.bind("<Configure>", self._on_root_configure, add="+")
         self.bind_shortcuts()
         self.refresh_engine_status()
 
@@ -112,6 +122,12 @@ class MainWindow(ctk.CTk):
 
         Icons built after this would otherwise target a dead interpreter.
         """
+        if self._responsive_after_id is not None:
+            try:
+                self.after_cancel(self._responsive_after_id)
+            except Exception:
+                pass
+            self._responsive_after_id = None
         try:
             unbind_tk(self)
         except Exception:
@@ -291,6 +307,11 @@ class MainWindow(ctk.CTk):
         )
         self.count_label.pack(side="right", padx=24)
 
+        # Starting colors for the status-bar text/dot cross-fade in
+        # show_status(); updated whenever a new status color is applied.
+        self._status_label_color = PALETTE["text_muted"]
+        self._status_dot_color = PALETTE["green"]
+
     def build_pages(self):
         self.pages_area = ctk.CTkFrame(self.content, fg_color=PALETTE["bg"],
                                        corner_radius=0)
@@ -364,28 +385,40 @@ class MainWindow(ctk.CTk):
             # the right of the list (Preetthee request, post-C5).
             split = ctk.CTkFrame(body, fg_color="transparent")
             split.pack(fill="both", expand=True)
+            self._explorer_split = split
+
+            # Pack the fixed-width metadata column first so Tk reserves its
+            # width and lets the FileBrowser shrink to the remaining space
+            # (otherwise a long folder path pushes the preview off-screen
+            # at the minimum window width). At narrow widths the responsive
+            # layout hides this column so the list keeps its full toolbar.
+            self._explorer_side = ctk.CTkFrame(split, width=344,
+                                              fg_color="transparent")
+            self._explorer_side.pack(side="right", fill="y", padx=(14, 0))
+            self._explorer_side.pack_propagate(False)
 
             self.file_browser = FileBrowser(
                 split,
                 on_file_selected=self._on_file_selected,
                 on_files_changed=self._on_files_changed,
                 on_view_change=self._on_view_change,
+                on_selection_changed=self._on_selection_changed,
+                engine=self.engine,
                 recursive_default=bool(self.settings.get("recursive_scan", False)),
                 view=str(self.settings.get("explorer_view", "list")),
             )
             self.file_browser.pack(side="left", fill="both", expand=True)
-
-            # Fixed-width column; propagate off so the metadata panel
-            # cannot widen it with long timestamps.
-            self._explorer_side = ctk.CTkFrame(split, width=344,
-                                              fg_color="transparent")
-            self._explorer_side.pack(side="right", fill="y", padx=(14, 0))
-            self._explorer_side.pack_propagate(False)
         elif key == "monitor":
             self.monitor_panel = MonitorPanel(
                 body,
                 self.engine,
-                files_provider=lambda: self.file_browser.files,
+                files_provider=lambda: (
+                    self.file_browser.files if self.file_browser else []
+                ),
+                selected_files_provider=lambda: (
+                    self.file_browser.selected_files
+                    if self.file_browser else []
+                ),
                 on_status=self.show_status,
                 on_job_finished=self._record_job,
             )
@@ -480,6 +513,15 @@ class MainWindow(ctk.CTk):
             self.history_panel = None
             self.settings_panel = None
             self._explorer_side = None
+            self._visible_page_key = None
+            self._explorer_split = None
+            self._narrow_layout = False
+            if self._responsive_after_id is not None:
+                try:
+                    self.after_cancel(self._responsive_after_id)
+                except Exception:
+                    pass
+                self._responsive_after_id = None
 
             self.settings = load_settings()
             if revert_theme:
@@ -552,13 +594,12 @@ class MainWindow(ctk.CTk):
             key = DEFAULT_PAGE
         if key not in self.pages:
             key = next(iter(self.pages))
+        previous = getattr(self, "_visible_page_key", None)
+        target = self.pages[key]
         self.current_page = key
-        for page in self.pages.values():
-            try:
-                page.pack_forget()
-            except Exception:
-                pass
-        self.pages[key].pack(fill="both", expand=True)
+        if previous != key or not self._page_is_visible(target):
+            self._transition_to_page(key)
+            self._visible_page_key = key
         try:
             self.sidebar._select(key)
         except Exception:
@@ -575,6 +616,114 @@ class MainWindow(ctk.CTk):
             except Exception as exc:
                 telemetry.capture_exception(exc)
                 logger.error("Dashboard refresh failed: %s", exc)
+        if key == "monitor" and self.monitor_panel is not None:
+            try:
+                self.monitor_panel.refresh_scope()
+            except Exception:
+                pass
+        if key == "explorer":
+            self._schedule_responsive_layout()
+
+    def _on_root_configure(self, event):
+        """Coalesce window resizes into one responsive-layout pass."""
+        if getattr(event, "widget", None) is not self:
+            return
+        self._schedule_responsive_layout()
+
+    def _schedule_responsive_layout(self, delay: int = 140):
+        if self._responsive_after_id is not None:
+            try:
+                self.after_cancel(self._responsive_after_id)
+            except Exception:
+                pass
+        try:
+            self._responsive_after_id = self.after(
+                delay, self._apply_responsive_layout,
+            )
+        except Exception:
+            self._responsive_after_id = None
+
+    def _apply_responsive_layout(self):
+        """Hide the Explorer preview column when the split gets too narrow.
+
+        Below ~880px the list + 344px preview no longer leave room for the
+        selection toolbar and row columns, so the list takes the full width
+        (the preview returns as soon as the window is widened again).
+        """
+        self._responsive_after_id = None
+        split = self._explorer_split
+        side = self._explorer_side
+        browser = self.file_browser
+        if split is None or side is None or browser is None:
+            return
+        try:
+            if not split.winfo_exists() or not browser.winfo_exists():
+                return
+            width = split.winfo_width()
+        except Exception:
+            return
+        if width <= 1:
+            return
+        narrow = width < 880
+        if narrow == self._narrow_layout:
+            return
+        try:
+            if narrow:
+                side.pack_forget()
+            else:
+                side.pack(side="right", fill="y", padx=(14, 0),
+                          before=browser)
+            self._narrow_layout = narrow
+        except Exception as exc:
+            telemetry.capture_exception(exc)
+            logger.error("Responsive Explorer layout failed: %s", exc)
+
+    def _page_is_visible(self, page) -> bool:
+        try:
+            return bool(page.winfo_ismapped())
+        except Exception:
+            return False
+
+    def _transition_to_page(self, key):
+        """Slide the incoming page up a few pixels with an ease-out.
+
+        Pages are positioned with place() (not pack) so the new page can
+        glide into place in ~170ms; if placement ever fails, fall back to a
+        plain pack so navigation still works. Transitions are cancelled
+        when switching quickly and skipped when animations are disabled.
+        """
+        target = self.pages.get(key)
+        if target is None:
+            return
+        for page in self.pages.values():
+            cancel_animation(page, "page-slide")
+            try:
+                page.place_forget()
+            except Exception:
+                pass
+            try:
+                page.pack_forget()
+            except Exception:
+                pass
+        offset = 14
+        try:
+            target.place(x=0, y=offset, relwidth=1, relheight=1)
+        except Exception:
+            try:
+                target.pack(fill="both", expand=True)
+            except Exception:
+                pass
+            return
+
+        def frame(progress):
+            try:
+                remaining = int(round(offset * (1.0 - progress)))
+                target.place(x=0, y=max(0, remaining),
+                             relwidth=1, relheight=1)
+            except Exception:
+                pass
+
+        animate(target, "page-slide", 170, frame)
 
     def _place_metadata_panel(self, key):
         """Dock the shared metadata panel to the right of the Explorer list."""
@@ -589,25 +738,51 @@ class MainWindow(ctk.CTk):
             pass
 
     def show_status(self, message, color=None):
-        """Update the bottom-bar status text and dot."""
+        """Update the bottom-bar status text and dot with a color tween."""
         try:
-            self.status_bar_label.configure(
-                text=message, text_color=color or PALETTE["text_muted"]
-            )
-            self.bar_dot.configure(text_color=color or PALETTE["green"])
+            target_label = color or PALETTE["text_muted"]
+            target_dot = color or PALETTE["green"]
+            self.status_bar_label.configure(text=message)
+            if self._status_label_color != target_label:
+                start = self._status_label_color or target_label
+                animate_color(self.status_bar_label, "text_color",
+                              start, target_label, 180)
+                self._status_label_color = target_label
+            if self._status_dot_color != target_dot:
+                start = self._status_dot_color or target_dot
+                animate_color(self.bar_dot, "text_color",
+                              start, target_dot, 180)
+                self._status_dot_color = target_dot
+        except Exception:
+            pass
+
+    def _update_file_count(self):
+        try:
+            total = len(self.file_browser.files) if self.file_browser else 0
+            selected = (self.file_browser.selected_count
+                        if self.file_browser else 0)
+            text = f"{total} file{'s' if total != 1 else ''}"
+            if selected:
+                text += f"  \u00b7  {selected} selected"
+            self.count_label.configure(text=text)
         except Exception:
             pass
 
     def _on_files_changed(self, count):
-        try:
-            self.count_label.configure(
-                text=f"{count} file{'s' if count != 1 else ''}")
-        except Exception:
-            pass
+        self._update_file_count()
         self.show_status("Ready")
         if self.dashboard_panel is not None:
             try:
                 self.dashboard_panel.refresh()
+            except Exception as exc:
+                telemetry.capture_exception(exc)
+
+    def _on_selection_changed(self, selected_files):
+        """Explorer selection changed: keep count and Monitor scope in sync."""
+        self._update_file_count()
+        if self.monitor_panel is not None:
+            try:
+                self.monitor_panel.refresh_scope()
             except Exception as exc:
                 telemetry.capture_exception(exc)
 
@@ -652,6 +827,12 @@ class MainWindow(ctk.CTk):
             if self.dashboard_panel is not None:
                 self.dashboard_panel.refresh()
             logger.info("Job %s recorded", record.get("id"))
+            # Re-check mismatch flags now that timestamps were rewritten.
+            if self.file_browser is not None:
+                try:
+                    self.file_browser.refresh_mismatch_check()
+                except Exception:
+                    pass
         except Exception as exc:
             telemetry.capture_exception(exc)
             logger.error("Could not record job history: %s", exc)

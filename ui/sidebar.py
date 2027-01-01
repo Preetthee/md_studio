@@ -13,6 +13,7 @@ import customtkinter as ctk
 
 from config import APP_NAME, NAV_ITEMS, NAV_ICONS, PALETTE
 from ui.theme import (
+    animate_color,
     font,
     icon_disc,
     label,
@@ -126,36 +127,89 @@ class Sidebar(ctk.CTkFrame):
         if self.on_navigate is not None:
             self.on_navigate(key)
 
+    def _current_fg(self, button) -> "str | None":
+        """Best-effort hex read of a button's current fill (for tweening)."""
+        if button is None:
+            return None
+        try:
+            value = button.cget("fg_color")
+        except Exception:
+            return None
+        if isinstance(value, (list, tuple)) and value:
+            value = value[0]
+        if isinstance(value, str) and value.startswith("#"):
+            return value
+        return None
+
     def _select(self, key: str) -> None:
-        """Highlight the given nav item; safe to call with unknown keys."""
-        if self.selected_key:
-            previous = self.buttons.get(self.selected_key)
+        """Highlight the given nav item; safe to call with unknown keys.
+
+        The active pill cross-fades between the old and new destinations so
+        page switches feel like the Android navigation drawer, not a jump
+        cut. Unknown/unchanged keys are ignored.
+        """
+        if key == self.selected_key:
+            return
+        previous_key = self.selected_key
+
+        if previous_key:
+            previous = self.buttons.get(previous_key)
             if previous is not None:
-                self._style_button(previous, self.selected_key, selected=False)
+                start = self._current_fg(previous) or PALETTE["primary"]
+                self._style_button(
+                    previous, previous_key, selected=False,
+                    animate=True, start_color=start,
+                )
 
         button = self.buttons.get(key or "")
         if button is not None:
-            self._style_button(button, key, selected=True)
+            start = self._current_fg(button) or PALETTE["surface_lowest"]
+            self._style_button(button, key, selected=True,
+                               animate=True, start_color=start)
 
         self.selected_key = key
 
     def _style_button(self, button: ctk.CTkButton, key: str,
-                      selected: bool) -> None:
+                      selected: bool, animate: bool = False,
+                      start_color: str = None) -> None:
         if selected:
             button.configure(
-                fg_color=PALETTE["primary"],
                 hover_color=PALETTE["primary_hover"],
                 text_color=PALETTE["on_primary"],
             )
             icon = load_icon(key, PALETTE["on_primary"], ICON_SIZE)
             if icon is not None:
                 button.configure(image=icon)
+            if animate:
+                animate_color(
+                    button, "fg_color",
+                    start_color or PALETTE["surface_lowest"],
+                    PALETTE["primary"], 160,
+                )
+            else:
+                button.configure(fg_color=PALETTE["primary"])
         else:
             button.configure(
-                fg_color="transparent",
                 hover_color=PALETTE["surface_high"],
                 text_color=PALETTE["text_muted"],
             )
             icon = load_icon(key, PALETTE["text_muted"], ICON_SIZE)
             if icon is not None:
                 button.configure(image=icon)
+            if animate:
+                def finish_deselect(k=key):
+                    # Only clear to transparent if the user has not moved
+                    # back to this destination while it was fading out.
+                    if self.selected_key != k:
+                        try:
+                            button.configure(fg_color="transparent")
+                        except Exception:
+                            pass
+                animate_color(
+                    button, "fg_color",
+                    start_color or PALETTE["primary"],
+                    PALETTE["surface_lowest"], 160,
+                    on_done=finish_deselect,
+                )
+            else:
+                button.configure(fg_color="transparent")
