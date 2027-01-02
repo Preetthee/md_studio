@@ -114,3 +114,27 @@ def _parse_embedded(value: str):
         except ValueError:
             continue
     return None
+
+
+def format_utc_offset(delta) -> str:
+    """Format a timedelta as an EXIF offset string like '+06:00'."""
+    total = int(delta.total_seconds()) if delta is not None else 0
+    sign = "+" if total >= 0 else "-"
+    total = abs(total)
+    return f"{sign}{total // 3600:02d}:{(total % 3600) // 60:02d}"
+
+
+def offset_text_for_datetime(dt) -> str:
+    """Timezone offset text matching a date value written to EXIF.
+
+    Naive datetimes are local wall clocks, so they get the OS timezone
+    offset active at that moment. Aware datetimes keep their own offset
+    (the wall clock is written unchanged, mirroring ExifTool).
+    """
+    if dt.tzinfo is not None:
+        return format_utc_offset(dt.utcoffset())
+    try:
+        offset = dt.astimezone().utcoffset()
+    except (OSError, OverflowError, ValueError):
+        offset = datetime.now().astimezone().utcoffset()
+    return format_utc_offset(offset)

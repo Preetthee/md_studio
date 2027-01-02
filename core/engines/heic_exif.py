@@ -57,8 +57,9 @@ import struct
 from pathlib import Path
 
 from core.engines.tiff_core import (
-    DATE_TAGS, _DATE_FORMAT, _as_naive, _parse_tiff, _serialize_tiff,
-    build_minimal_tiff, classify_targets, read_tiff_dates,
+    DATE_TAGS, OFFSET_TAGS, _parse_tiff, _serialize_tiff,
+    build_minimal_tiff, build_updates, classify_targets,
+    existing_offset_tags, read_tiff_dates, resolve_target_values,
 )
 
 # The infe type string that identifies the Exif item.
@@ -255,7 +256,10 @@ def _parse_container(data: bytes):
     if iinf is None or iloc is None:
         return None
     idat = _find_box(data, mstart, mend, "idat")
-    mdat = _find_box(data, 0, size, "mdat")
+    mdats = [(pos, bsize, bhdr)
+             for pos, btype, bsize, bhdr in _iter_boxes(data, 0, size)
+             if btype == "mdat"]
+    mdat = mdats[0] if mdats else None
 
     iinf_info = _parse_iinf(data, iinf[0], iinf[1])
     iloc_info = _parse_iloc(data, iloc[0], iloc[1])
@@ -275,7 +279,7 @@ def _parse_container(data: bytes):
     return {
         "kind": "item" if exif is not None else "missing",
         "mpos": mpos, "msize": msize, "mhdr": mhdr,
-        "mdat": mdat,
+        "mdat": mdat, "mdats": mdats,
         "idat": idat,
         "idat_start": idat_start,
         "iinf_pos": iinf[0], "iinf_size": iinf[1], "iinf_hdr": iinf[2],
@@ -402,7 +406,7 @@ def write_heic_dates(path, targets: list) -> list:
     """
     path = Path(path)
     for tag, _dt in targets:
-        if tag not in DATE_TAGS:
+        if tag not in DATE_TAGS and tag not in OFFSET_TAGS:
             return [f"Error: Unknown tag '{tag}' ({path.name})"]
 
     try:
@@ -410,13 +414,14 @@ def write_heic_dates(path, targets: list) -> list:
     except OSError as error:
         return [f"Error: {error} ({path.name})"]
 
-    resolved = [(tag, _as_naive(dt).strftime(_DATE_FORMAT).encode("ascii"))
-                for tag, dt in targets]
-
     info = _parse_container(data)
     if info is None:
         return [f"Error: Cannot parse the HEIF container ({path.name})"]
     if info["kind"] == "missing":
+        try:
+            resolved = resolve_target_values(targets)
+        except ValueError as error:
+            return [f"Error: {error} ({path.name})"]
         return _create_exif_item(path, data, info, resolved)
 
     entry = info["exif"]
@@ -448,12 +453,25 @@ def write_heic_dates(path, targets: list) -> list:
 
     found = _find_tiff_in_payload(payload)
     if found is None:
-        return [f"Error: Cannot parse the Exif item ({path.name})"]
+        # An empty or unreadable Exif item (for example the zero-length
+        # placeholder ExifTool leaves after stripping all metadata) is
+        # repointed at a fresh payload instead of failing the write.
+        try:
+            resolved = resolve_target_values(targets)
+        except ValueError as error:
+            return [f"Error: {error} ({path.name})"]
+        return _replace_exif_extent(
+            path, data, info, _minimal_exif_payload(resolved))
     tiff_off, tiff = found
     parsed = _parse_tiff(tiff)
     if parsed is None:
         return [f"Error: Cannot parse the Exif item ({path.name})"]
 
+    try:
+        resolved = resolve_target_values(
+            targets, existing_offset_tags(parsed))
+    except ValueError as error:
+        return [f"Error: {error} ({path.name})"]
     patches, updates, all_patchable = classify_targets(parsed, resolved)
 
     try:
@@ -472,7 +490,7 @@ def write_heic_dates(path, targets: list) -> list:
                         f"cannot be rewritten ({path.name})"]
             new_payload = payload[:tiff_off] + _serialize_tiff(parsed, updates)
             _rewrite_payload(path, data, info, spans[0], new_payload)
-    except OSError as error:
+    except (OSError, struct.error, ValueError, IndexError) as error:
         return [f"Error: {error} ({path.name})"]
     return []
 
@@ -538,8 +556,9 @@ def _rewrite_payload(path, data: bytes, info: dict, span,
     # mdat end). An insertion at a box's very start shifts the payload
     # inside the box, which must stay covered by the declared size.
     boxes = []
-    if info["mdat"] is not None:
-        boxes.append((info["mdat"][0], info["mdat"][1], info["mdat"][2]))
+    for mdat_box in info.get("mdats") or (
+            [info["mdat"]] if info.get("mdat") is not None else []):
+        boxes.append((mdat_box[0], mdat_box[1], mdat_box[2]))
     if info["idat"] is not None:
         boxes.append((info["idat"][0], info["idat"][1], info["idat"][2]))
     boxes.append((info["mpos"], info["msize"], info["mhdr"]))
@@ -558,6 +577,10 @@ def _rewrite_payload(path, data: bytes, info: dict, span,
             if ent["const_meth"] == 1:
                 if info["idat_start"] is None:
                     continue
+                # An insertion before idat moves the whole idat payload
+                # as a unit, so idat-relative offsets do not change.
+                if insert_pos <= info["idat_start"]:
+                    continue
                 resolved += info["idat_start"]
             elif ent["const_meth"] > 1:
                 continue  # Unknown base semantics: leave untouched.
@@ -571,14 +594,85 @@ def _rewrite_payload(path, data: bytes, info: dict, span,
 
     path.write_bytes(bytes(buf))
 
+def _minimal_exif_payload(resolved: list) -> bytes:
+    """Canonical Exif payload: 4-byte header length n=6, "Exif\\0\\0", TIFF."""
+    return (struct.pack(">I", 6) + b"Exif\x00\x00"
+            + build_minimal_tiff(build_updates(resolved)))
+
+
+def _close_open_tail_box(data: bytes) -> bytes:
+    """Give a trailing size-0 top-level box its real size before appending.
+
+    An open-ended box (size 0, "to end of file") would otherwise swallow
+    the new mdat box appended after it and desynchronise the container.
+    """
+    boxes = list(_iter_boxes(data, 0, len(data)))
+    if not boxes:
+        return data
+    pos, _btype, size, _hdr = boxes[-1]
+    if pos + size != len(data):
+        return data
+    if struct.unpack_from(">I", data, pos)[0] != 0:
+        return data
+    buf = bytearray(data)
+    struct.pack_into(">I", buf, pos, size)
+    return bytes(buf)
+
+
+def _append_mdat(payload: bytes) -> bytes:
+    """A new top-level mdat box carrying an item payload."""
+    return struct.pack(">I", 8 + len(payload)) + b"mdat" + payload
+
+
+def _replace_exif_extent(path, data: bytes, info: dict,
+                         payload: bytes) -> list:
+    """Point an empty/unparseable single-extent Exif item at a new payload.
+
+    Appends the payload inside a fresh mdat box and rewrites the existing
+    item's extent offset/length fields in place, so every other item and
+    box stays untouched. Used when an Exif item entry exists but carries
+    no readable TIFF (e.g. a zero-length placeholder).
+    """
+    entry = info["exif"]
+    if entry is None or len(entry["extents"]) != 1:
+        return [f"Error: Cannot parse the Exif item ({path.name})"]
+    noff, nlen, _nbas, _nind = info["iloc"]["sizes"]
+    if not noff or not nlen:
+        return [f"Error: iloc has no offset or length fields; cannot add "
+                f"an Exif item ({path.name})"]
+
+    try:
+        data = _close_open_tail_box(data)
+        payload_pos = len(data) + 8  # inside the appended mdat
+        stored = payload_pos - entry["base"]
+        if entry["const_meth"] == 1:
+            if info["idat_start"] is None:
+                return [f"Error: Cannot parse the Exif item ({path.name})"]
+            stored -= info["idat_start"]
+        if stored < 0:
+            return [f"Error: Cannot resolve the new Exif offset "
+                    f"({path.name})"]
+        off_bytes = stored.to_bytes(noff, "big")
+        len_bytes = len(payload).to_bytes(nlen, "big")
+        off_pos, len_pos = entry["ext_fields"][0]
+        buf = bytearray(data)
+        buf[off_pos:off_pos + noff] = off_bytes
+        buf[len_pos:len_pos + nlen] = len_bytes
+        buf += _append_mdat(payload)
+        path.write_bytes(bytes(buf))
+    except (OSError, OverflowError, struct.error, ValueError) as error:
+        return [f"Error: {error} ({path.name})"]
+    return []
+
+
 def _create_exif_item(path, data: bytes, info: dict, resolved: list) -> list:
     """Create a minimal Exif item where the container has none.
 
     Appends an infe v2 box at the end of iinf, a matching iloc entry at
     the end of iloc (same version, same field widths), and the payload
-    (the canonical 4-byte header length + "Exif\\0\\0" + minimal TIFF) at
-    the end of the file. Every box size, entry count and existing absolute
-    extent offset is adjusted.
+    (the canonical 4-byte header length + "Exif\\0\\0" + minimal TIFF)
+    inside a new mdat box at the end of the file. Every box size, entry
+    count and existing absolute extent offset is adjusted.
     """
     iloc_info = info["iloc"]
     ver = iloc_info["ver"]
@@ -587,13 +681,8 @@ def _create_exif_item(path, data: bytes, info: dict, resolved: list) -> list:
         return [f"Error: iloc has no offset or length fields; cannot add "
                 f"an Exif item ({path.name})"]
 
-    updates = {}
-    for tag, value in resolved:
-        ifd_key, tag_no = DATE_TAGS[tag]
-        updates[(ifd_key, tag_no)] = value + b"\x00"
-    # Canonical Exif payload form (the one Android cameras and ExifTool
-    # itself write): 4-byte header length n=6, then "Exif\0\0", then TIFF.
-    payload = struct.pack(">I", 6) + b"Exif\x00\x00" + build_minimal_tiff(updates)
+    data = _close_open_tail_box(data)
+    payload = _minimal_exif_payload(resolved)
 
     items = info["iinf"]["items"]
     new_id = (max(items) + 1) if items else 1
@@ -605,7 +694,7 @@ def _create_exif_item(path, data: bytes, info: dict, resolved: list) -> list:
     # iloc entry: item ID (width by version), optional construction
     # method, data reference index, base offset, one extent. The offset
     # value is known before assembly: both boxes are inserted before EOF,
-    # so the payload lands at len(data) + len(infe) + len(entry).
+    # and the payload sits 8 bytes into the mdat box appended after them.
     entry = struct.pack(">H" if ver < 2 else ">I", new_id)
     if ver in (1, 2):
         entry += struct.pack(">H", 0)  # construction method 0 (absolute)
@@ -614,9 +703,12 @@ def _create_exif_item(path, data: bytes, info: dict, resolved: list) -> list:
     entry += struct.pack(">H", 1)      # one extent
     if ver in (1, 2):
         entry += b"\x00" * nind        # extent index
-    payload_pos = len(data) + len(infe) + len(entry) + noff + nlen
-    entry += payload_pos.to_bytes(noff, "big")
-    entry += len(payload).to_bytes(nlen, "big")
+    payload_pos = len(data) + len(infe) + len(entry) + noff + nlen + 8
+    try:
+        entry += payload_pos.to_bytes(noff, "big")
+        entry += len(payload).to_bytes(nlen, "big")
+    except OverflowError as error:
+        return [f"Error: {error} ({path.name})"]
 
     iinf_end = info["iinf_pos"] + info["iinf_size"]
     iloc_end = info["iloc_pos"] + info["iloc_size"]
@@ -641,7 +733,7 @@ def _create_exif_item(path, data: bytes, info: dict, resolved: list) -> list:
             buf = bytearray(data[:iloc_end] + entry
                             + data[iloc_end:iinf_end] + infe
                             + data[iinf_end:])
-        buf += payload
+        buf += _append_mdat(payload)
 
         # Grow the two metadata boxes and their parent. The recorded
         # positions are pre-insertion file offsets, so run them through

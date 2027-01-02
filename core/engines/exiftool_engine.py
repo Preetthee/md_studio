@@ -358,8 +358,14 @@ class ExifToolEngine(MetadataEngine):
             return ExecResult(returncode=-1, stdout="", stderr="ExifTool not found")
 
         try:
+            # QuickTime/MP4 timestamps are stored as UTC instants. Without
+            # QuickTimeUTC ExifTool reads/writes them as bare wall clocks,
+            # so copying the local FileModifyDate shifts videos by the
+            # local UTC offset in Google Photos and other UTC-aware apps.
+            # The option only affects QuickTime-family tags; EXIF/XMP
+            # behaviour is unchanged.
             result = subprocess.run(
-                [self.executable, *args],
+                [self.executable, "-api", "QuickTimeUTC=1", *args],
                 capture_output=True,
                 text=True,
                 timeout=timeout,

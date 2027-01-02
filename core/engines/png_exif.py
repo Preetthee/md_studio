@@ -14,7 +14,9 @@ probes 1-7 (see HANDOFF §3):
                     with the local offset (e.g. ``2026-12-22T23:36:36+06:00``).
 - DateTimeOriginal -> ``eXIf`` chunk whose payload is the raw TIFF (no
                     ``Exif\\0\\0`` prefix; a prefix on an existing chunk is
-                    tolerated and stripped, like ExifTool does).
+                    tolerated and stripped, like ExifTool does). The
+                    ExifIFD OffsetTimeOriginal tag is updated alongside it
+                    so the offset stays consistent with the new date.
 
 Write policy:
 
@@ -36,14 +38,15 @@ Pure logic only — no UI imports.
 
 import struct
 import zlib
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 from core.engines.tiff_core import (
-    DATE_TAGS as _TIFF_DATE_TAGS,
     _as_naive, _parse_tiff, _serialize_tiff, build_minimal_tiff,
-    classify_targets, read_tiff_dates,
+    build_updates, classify_targets, existing_date_tags,
+    existing_offset_tags, read_tiff_dates, resolve_target_values,
 )
+from core.metadata import format_utc_offset
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
@@ -186,12 +189,14 @@ def _build_time_payload(dt: datetime) -> bytes:
 def _build_text_payload(dt: datetime) -> bytes:
     """tEXt payload: ``create-date\\0`` + ISO-8601 with the local offset."""
     aware = dt if dt.tzinfo is not None else dt.astimezone()
-    text = aware.strftime("%Y-%m-%dT%H:%M:%S%z")
+    # RFC 3339 / ExifTool style offset with a colon (+06:00, not +0600).
+    text = (aware.strftime("%Y-%m-%dT%H:%M:%S")
+            + format_utc_offset(aware.utcoffset()))
     return _CREATE_KEYWORD + b"\x00" + text.encode("ascii")
 
 
 def _build_exif_payload(existing: "bytes | None", resolved: list):
-    """New eXIf payload carrying the resolved (tag, 19-byte value) pairs.
+    """New eXIf payload carrying the resolved (tag, ASCII value bytes) pairs.
 
     When the existing TIFF can take every value in place, it is patched
     byte-for-byte (same size, like ExifTool's in-place patch); otherwise
@@ -199,11 +204,7 @@ def _build_exif_payload(existing: "bytes | None", resolved: list):
     which case a minimal TIFF is created. Returns (payload, error-or-None).
     """
     if existing is None:
-        updates = {}
-        for tag, value in resolved:
-            ifd_key, tag_no = _TIFF_DATE_TAGS[tag]
-            updates[(ifd_key, tag_no)] = value + b"\x00"
-        return build_minimal_tiff(updates), None
+        return build_minimal_tiff(build_updates(resolved)), None
 
     parsed = _parse_tiff(existing)
     if parsed is None:
@@ -227,7 +228,7 @@ def write_png_dates(path, targets: list) -> list:
     """
     path = Path(path)
     for tag, _dt in targets:
-        if tag not in DATE_TAGS:
+        if tag not in DATE_TAGS and tag != "OffsetTimeOriginal":
             return [f"Error: Unknown tag '{tag}' ({path.name})"]
 
     try:
@@ -242,33 +243,46 @@ def write_png_dates(path, targets: list) -> list:
     # Resolve the requested values into chunk payloads.
     time_payload = None
     text_payload = None
+    modify_dt = None
+    create_dt = None
     exif_payload = None
     exif_error = None
-    for tag, dt in targets:
-        if tag == "ModifyDate":
-            time_payload = _build_time_payload(dt)
-        elif tag == "CreateDate":
-            text_payload = _build_text_payload(dt)
-        elif tag == "DateTimeOriginal":
-            value = _as_naive(dt).strftime("%Y:%m:%d %H:%M:%S").encode("ascii")
-            existing = None
-            for ctype, start, end in chunks:
-                if ctype == b"eXIf":
-                    existing = _strip_exif_prefix(data[start:end])
-                    break
+    exif_targets = []
+    try:
+        for tag, value in targets:
+            if tag == "ModifyDate":
+                modify_dt = value
+                time_payload = _build_time_payload(value)
+            elif tag == "CreateDate":
+                create_dt = value
+                text_payload = _build_text_payload(value)
+            elif tag in ("DateTimeOriginal", "OffsetTimeOriginal"):
+                exif_targets.append((tag, value))
+        existing = None
+        for ctype, start, end in chunks:
+            if ctype == b"eXIf":
+                existing = _strip_exif_prefix(data[start:end])
+                break
+        parsed_existing = (_parse_tiff(existing)
+                           if existing is not None else None)
+        # Keep date copies already inside the eXIf TIFF in sync too, so
+        # stale EXIF dates never linger beside the updated tIME/tEXt ones.
+        if parsed_existing is not None:
+            existing_dates = existing_date_tags(parsed_existing)
+            if modify_dt is not None and "ModifyDate" in existing_dates:
+                exif_targets.append(("ModifyDate", modify_dt))
+            if create_dt is not None and "CreateDate" in existing_dates:
+                exif_targets.append(("CreateDate", create_dt))
+        if exif_targets:
+            existing_offsets = (existing_offset_tags(parsed_existing)
+                                if parsed_existing is not None else set())
+            resolved = resolve_target_values(exif_targets, existing_offsets)
             exif_payload, exif_error = _build_exif_payload(existing,
-                                                           [("DateTimeOriginal",
-                                                             value)])
+                                                           resolved)
+    except (OSError, struct.error, ValueError, IndexError) as error:
+        return [f"Error: {error} ({path.name})"]
     if exif_error is not None:
         return [f"Error: Cannot parse the eXIf chunk ({path.name})"]
-
-    # Insertion point: before the first data chunk, else before IEND,
-    # else after the last chunk.
-    insert_at = len(chunks)
-    for index, (ctype, _start, _end) in enumerate(chunks):
-        if ctype in _DAT_CHUNKS or ctype == b"IEND":
-            insert_at = index
-            break
 
     def chunk(ctype: bytes, payload: bytes) -> bytes:
         return (struct.pack(">I", len(payload)) + ctype + payload
@@ -290,28 +304,23 @@ def write_png_dates(path, targets: list) -> list:
     if time_payload is not None and b"tIME" not in present:
         new_chunks.append(chunk(b"tIME", time_payload))
 
-    # Replace existing target chunks in place; insert the rest at the
-    # insertion point; copy everything else byte-for-byte.
-    replaced = {"tIME": False, "tEXt": False, "eXIf": False}
+    # Replace every existing target chunk with the new value (duplicates
+    # would otherwise let a stale last chunk win on read, unlike ExifTool
+    # which rewrites all of them); insert missing chunks at the insertion
+    # point; copy everything else byte-for-byte.
     out = bytearray(data[:len(PNG_MAGIC)])
     inserted = False
     for ctype, start, end in chunks:
         if not inserted and (ctype in _DAT_CHUNKS or ctype == b"IEND"):
             out += b"".join(new_chunks)
             inserted = True
-        if (ctype == b"tIME" and time_payload is not None
-                and not replaced["tIME"]):
+        if ctype == b"tIME" and time_payload is not None:
             out += chunk(b"tIME", time_payload)
-            replaced["tIME"] = True
         elif (ctype == b"tEXt" and text_payload is not None
-              and not replaced["tEXt"]
               and data[start:end].split(b"\x00", 1)[:1] == [_CREATE_KEYWORD]):
             out += chunk(b"tEXt", text_payload)
-            replaced["tEXt"] = True
-        elif (ctype == b"eXIf" and exif_payload is not None
-              and not replaced["eXIf"]):
+        elif ctype == b"eXIf" and exif_payload is not None:
             out += chunk(b"eXIf", exif_payload)
-            replaced["eXIf"] = True
         else:
             out += data[start - 8:end + 4]  # length+type+payload+CRC as-is
 

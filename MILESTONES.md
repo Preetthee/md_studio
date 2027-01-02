@@ -39,6 +39,7 @@
 | P1 — Python desktop Charcoal & Amber UI + crash-proofing | Preetthee request 2026-12-31 | `config.py`, `main.py`, `ui/theme.py`, `ui/*`, `utils/telemetry.py`, `utils/logger.py`, `utils/settings.py`, `scripts/build_exe.ps1` | **Implemented — released in v2.0.0** |
 | P2 — Python desktop multi-select, resize perf, animations, async restore | Preetthee request 2027-01-01 | `core/metadata.py`, `ui/file_browser.py`, `ui/main_window.py`, `ui/monitor_panel.py`, `ui/sidebar.py`, `ui/theme.py` | **Implemented — released in v2.0.0** |
 | R1 — v2.0.0 release (desktop v2 + native Android v2) | Preetthee go-ahead 2027-01-02 | `.github/workflows/android.yml`, `.github/workflows/release.yml`, `HANDOFF.md`, `MILESTONES.md` | **Released — tag v2.0.0** |
+| B1 — Bug-hunt fixes (timezone offsets, EXIF rebuild, HEIC/PNG robustness) | Preetthee request 2027-01-02 | `core/engines/*`, `core/metadata.py`, `core/processor.py`, `HANDOFF.md`, `MILESTONES.md` | **Implemented** |
 
 ## Phase H - Native Android v2 rewrite (Kotlin + Jetpack Compose, implemented 2026-12-30; on-device verification pending)
 
@@ -250,6 +251,42 @@ https://github.com/Preetthee/md_studio/releases/tag/v2.0.0.
   Release body cleaned via API after creation.
 - **Remaining user-side:** real-device Android checks and refreshed README
   screenshots.
+
+## Phase B1 - Bug-hunt fixes (implemented 2027-01-02, Preetthee request)
+
+Preetthee asked for testing plus a bug hunt based on real-world
+ExifTool/Google Photos date problems. No open issues existed on GitHub or
+Sentry, so the work combined online research (QuickTime UTC handling,
+EXIF 2.31 offset tags, gallery date precedence) with local reproduction on
+real downloaded JPEG/HEIC samples, a real MP4 and synthetic containers.
+Fixes:
+
+- **QuickTime UTC (video timezone bug):** `ExifToolEngine.execute_command`
+  now prepends `-api QuickTimeUTC=1`; `python_engine` stores QuickTime
+  dates as UTC seconds since 1904 (naive local -> UTC, aware -> UTC) and
+  formats reads back in local wall clock so both engines agree and
+  Google Photos shows the local time.
+- **Offset-time sync:** `tiff_core` gained `OFFSET_TAGS`,
+  `OFFSET_FOR_DATE`, `existing_offset_tags`, `existing_date_tags`,
+  `resolve_target_values` and `build_updates`; JPEG/HEIC/PNG writers and
+  `processor.build_exiftool_args` update existing `OffsetTime*` tags to
+  match the written date's offset. Missing offset tags are not created.
+- **EXIF rebuild overhaul (`tiff_core.py`):** correct type sizes, recursive
+  sub-IFD parse, IFD1/thumbnail preservation on rebuild, ExifIFD creation,
+  pointer relocation, alignment; writers guard overflow/malformed data.
+- **HEIC robustness (`heic_exif.py`):** missing-Exif creation appends a
+  proper `mdat` box (closing open-ended tail boxes first); empty/unparseable
+  single-extent Exif items are repointed at a fresh payload; growth updates
+  all mdats and handles method-1 idat-relative extents correctly.
+- **PNG parity (`png_exif.py`):** all duplicate tIME/tEXt/eXIf chunks are
+  rewritten; tEXt offset uses `+06:00`; existing eXIf ModifyDate/CreateDate
+  are synced with the chunk values.
+- **Verification:** `md_new_smoke.py` and `md_v3_extra.py` pass; 22 real
+  JPEG/HEIC samples pass both engines with ExifTool `-validate OK`, no
+  added warnings, thumbnails/EXIF fields/PIL decoding intact; MP4 timezone
+  probe passes both engines; 32 malformed media files produced no raised
+  exceptions; pyflakes and compileall clean. Android/Rust untouched; no new
+  release/tag.
 
 ## Next milestones (planned 2026-12-27, Preetthee-approved ordering)
 

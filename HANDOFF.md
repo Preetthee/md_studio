@@ -1,6 +1,60 @@
 # MD Studio — Session Handoff (2026-12-23)
 
-> **STATUS UPDATE (2027-01-02, latest): v2.0.0 RELEASED** (Python desktop v2
+> **STATUS UPDATE (2027-01-02, bug-hunt pass, Preetthee request):** tested
+> the desktop app and both engines against real media and researched
+> real-world ExifTool/Google Photos date bugs (GitHub issues empty, Sentry
+> `md-studio-android` zero issues in last 90 days, so bugs came from online
+> ExifTool/gallery date research plus local reproduction). Fixed:
+> - **Video UTC double-shift (MP4/MOV/M4V):** ExifTool stores QuickTime
+>   dates as UTC; both engines copied local wall clocks into UTC fields
+>   without conversion, so Google Photos (UTC-aware) showed videos shifted
+>   by the timezone. ExifTool engine now passes `-api QuickTimeUTC=1`
+>   on every call; the Python engine converts naive local datetimes to UTC
+>   seconds since 1904 on write and formats reads back in local time.
+>   Verified on a real MP4 (write + already-correct): UTC boxes correct,
+>   ExifTool `-validate` OK, all four app comparisons true.
+> - **Stale `OffsetTime*` tags after date fixing:** a HEIC with camera
+>   offset `-05:00` kept it after dates were rewritten, producing
+>   composite `12:00:00-05:00` instead of local `+06:00` (apps honouring
+>   offsets show shifted hours). Both engines now sync already-present
+>   `OffsetTime`/`OffsetTimeOriginal`/`OffsetTimeDigitized` tags to the
+>   new date's offset for JPEG/HEIC/PNG (PNG only `OffsetTimeOriginal`);
+>   missing offset tags are not created (avoids EXIF 2.31 validator
+>   warnings on older ExifVersion data). Verified on the real HEIC and
+>   22 real JPEG/HEIC samples, both engines: validate OK, all composites
+>   now `+06:00`.
+> - **EXIF TIFF rebuild bugs (`tiff_core.py`):** wrong type sizes
+>   (RATIONAL/DOUBLE/ASCII inline), sub-IFDs not followed (Interop),
+>   IFD1/thumbnail lost on rebuild, missing ExifIFD not created, pointers
+>   not relocated; JPEG/HEIC/PNG writers now guard segment-size overflow
+>   and malformed containers (`OSError/struct.error/ValueError/IndexError`),
+>   and `python_engine` catches per-file write exceptions. Fixed real-sample
+>   `heic_samplefilehub.heif` verification failure and overlapping-IFD
+>   warnings; all 22 real samples pass both engines with thumbnails,
+>   camera fields and image decoding intact.
+> - **HEIC edge cases (`heic_exif.py`):** creating an Exif item in a HEIC
+>   without one appended raw payload bytes after the last box (ExifTool
+>   warning "Unknown trailer with invalid atom size"); it now appends a
+>   proper `mdat` box and closes an open-ended trailing box first. A
+>   zero-length/unparseable single-extent Exif item (e.g. ExifTool `-all=`
+>   placeholder) is repointed at a fresh payload in a new mdat instead of
+>   failing. Payload growth now bumps every top-level mdat (multi-mdat
+>   files) and no longer double-shifts method-1 idat-relative extents.
+>   Verified with synthetic missing/empty/open-tail/multi-mdat HEICs and
+>   the real stripped HEIC; ExifTool `-validate` OK.
+> - **PNG duplicate/format/parity fixes (`png_exif.py`):** duplicate
+>   tIME/tEXt/eXIf chunks were only half-updated so a stale last chunk
+>   won on read; all matching chunks are now rewritten (ExifTool parity).
+>   `create-date` tEXt now writes RFC 3339 `+06:00` (was `+0600`). Existing
+>   eXIf `ModifyDate`/`CreateDate` copies are updated alongside tIME/tEXt
+>   so EXIF-only readers never see stale dates (ExifTool parity).
+> - **Tests:** `md_new_smoke.py` and `md_v3_extra.py` both `FAILURES: []`;
+>   32 malformed/truncated/zero-byte media fuzz files caused zero raised
+>   exceptions across read/write on both engines; pyflakes and
+>   `compileall core ui utils` clean. No Android/Rust files touched;
+>   no new tag/release cut.
+
+> **STATUS UPDATE (2027-01-02): v2.0.0 RELEASED** (Python desktop v2
 > + native Android v2). Preetthee gave the go-ahead after the desktop UX
 > pass; tag `v2.0.0` is at `a504a70`, release:
 > https://github.com/Preetthee/md_studio/releases/tag/v2.0.0

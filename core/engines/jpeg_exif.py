@@ -24,8 +24,9 @@ relocated correctly; deeper pointer chains inside vendor MakerNotes are
 copied byte-for-byte and keep their original relative offsets.
 
 Values are written as wall-clock strings with no timezone offset, matching
-how this engine treats every other format. Offset tags (OffsetTimeOriginal
-etc.) are left untouched.
+how this engine treats every other format. The matching ExifIFD offset tags
+(OffsetTimeOriginal etc.) are updated in the same write so the stored
+timezone stays consistent with the rewritten date.
 
 Pure logic only — no UI imports.
 """
@@ -34,9 +35,9 @@ import struct
 from pathlib import Path
 
 from core.engines.tiff_core import (
-    DATE_TAGS, _DATE_FORMAT, _DATE_RE, _as_naive, _find_entry,
-    _parse_entries, _parse_tiff, _serialize_tiff, build_minimal_tiff,
-    classify_targets, read_tiff_dates,
+    DATE_TAGS, OFFSET_TAGS, _parse_tiff, _serialize_tiff,
+    build_minimal_tiff, build_updates, classify_targets,
+    existing_offset_tags, read_tiff_dates, resolve_target_values,
 )
 
 
@@ -105,7 +106,7 @@ def write_jpeg_dates(path, targets: list) -> list:
     """
     path = Path(path)
     for tag, _dt in targets:
-        if tag not in DATE_TAGS:
+        if tag not in DATE_TAGS and tag not in OFFSET_TAGS:
             return [f"Error: Unknown tag '{tag}' ({path.name})"]
 
     try:
@@ -113,17 +114,20 @@ def write_jpeg_dates(path, targets: list) -> list:
     except OSError as error:
         return [f"Error: {error} ({path.name})"]
 
-    resolved = [(tag, _as_naive(dt).strftime(_DATE_FORMAT).encode("ascii"))
-                for tag, dt in targets]
+    try:
+        found = _find_exif_app1(data)
+        if found is None:
+            resolved = resolve_target_values(targets)
+            return _write_new_segment(path, data, resolved)
 
-    found = _find_exif_app1(data)
-    if found is None:
-        return _write_new_segment(path, data, resolved)
-
-    tiff, tiff_start = found
-    parsed = _parse_tiff(tiff)
-    if parsed is None:
-        return [f"Error: Cannot parse the Exif segment ({path.name})"]
+        tiff, tiff_start = found
+        parsed = _parse_tiff(tiff)
+        if parsed is None:
+            return [f"Error: Cannot parse the Exif segment ({path.name})"]
+        resolved = resolve_target_values(
+            targets, existing_offset_tags(parsed))
+    except ValueError as error:
+        return [f"Error: {error} ({path.name})"]
 
     # Classify every target: all of them go into `updates` (the rebuilt
     # segment needs every value); `patches` tracks which ones could also
@@ -139,34 +143,36 @@ def write_jpeg_dates(path, targets: list) -> list:
                     f.write(value)
         else:
             new_tiff = _serialize_tiff(parsed, updates)
+            segment_length = len(new_tiff) + 8
+            if segment_length > 0xFFFF:
+                return [f"Error: Exif segment too large to rebuild "
+                        f"({path.name})"]
             new_segment = (b"\xff\xe1"
-                           + struct.pack(">H", len(new_tiff) + 8)
+                           + struct.pack(">H", segment_length)
                            + b"Exif\x00\x00" + new_tiff)
             # Replace the old segment: rewrite everything after the SOI.
             segment_start = tiff_start - 10  # FF E1 len(2) "Exif\0\0"(6)
             new_data = data[:segment_start] + new_segment \
                 + data[tiff_start + len(tiff):]
             path.write_bytes(new_data)
-    except OSError as error:
+    except (OSError, struct.error, ValueError, IndexError) as error:
         return [f"Error: {error} ({path.name})"]
     return []
 
 def _write_new_segment(path, data: bytes, resolved: list) -> list:
     """Create a minimal Exif APP1 (no segment existed) and insert it."""
-    updates = {}
-    for tag, value in resolved:
-        ifd_key, tag_no = DATE_TAGS[tag]
-        updates[(ifd_key, tag_no)] = value + b"\x00"
-
-    new_tiff = build_minimal_tiff(updates)
-    segment = (b"\xff\xe1"
-               + struct.pack(">H", len(new_tiff) + 8)
-               + b"Exif\x00\x00" + new_tiff)
-
     try:
+        new_tiff = build_minimal_tiff(build_updates(resolved))
+        segment_length = len(new_tiff) + 8
+        if segment_length > 0xFFFF:
+            return [f"Error: Exif segment too large to rebuild "
+                    f"({path.name})"]
+        segment = (b"\xff\xe1"
+                   + struct.pack(">H", segment_length)
+                   + b"Exif\x00\x00" + new_tiff)
         # Insert right after the SOI; APP1 before any other segment is
         # valid and is what fresh EXIF looks like in most writers.
         path.write_bytes(data[:2] + segment + data[2:])
-    except OSError as error:
+    except (OSError, struct.error, ValueError, IndexError) as error:
         return [f"Error: {error} ({path.name})"]
     return []

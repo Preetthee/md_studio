@@ -20,7 +20,10 @@ from datetime import datetime
 from pathlib import Path
 
 from core.capabilities import format_label, writable_timestamp_tags
-from core.metadata import TIMESTAMP_FIELDS, get_timestamp_fields, read_metadata
+from core.metadata import (
+    format_utc_offset, get_timestamp_fields, offset_text_for_datetime,
+    read_metadata,
+)
 
 # Per-file outcome statuses.
 COMPLETED = "completed"
@@ -112,18 +115,95 @@ class FilePlan:
         return any(change.changes_value for change in self.changes)
 
 
-def build_exiftool_args(source_tag: str, destinations, path) -> list[str]:
+# Date tags that have an EXIF timezone-offset companion (EXIF 2.31).
+_OFFSET_FOR_DATE = {
+    "DateTimeOriginal": "OffsetTimeOriginal",
+    "CreateDate": "OffsetTimeDigitized",
+    "ModifyDate": "OffsetTime",
+}
+_EXIF_IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".heic", ".heif"})
+# PNG stores CreateDate/ModifyDate in chunks that carry their own/no
+# offset; only the eXIf DateTimeOriginal gets an OffsetTimeOriginal tag.
+_PNG_DATE_WITH_OFFSET = "DateTimeOriginal"
+
+
+def _offset_tag_for(destination: str, extension: str) -> "str | None":
+    """Return the EXIF offset tag to sync for a destination, or None."""
+    off_tag = _OFFSET_FOR_DATE.get(destination)
+    if off_tag is None:
+        return None
+    if extension in _EXIF_IMAGE_EXTENSIONS:
+        return off_tag
+    if extension == ".png" and destination == _PNG_DATE_WITH_OFFSET:
+        return "OffsetTimeOriginal"
+    return None
+
+
+def _offset_for_source_value(value: "str | None") -> "str | None":
+    """Timezone offset text matching a plan's new date value."""
+    if not value:
+        return None
+    parsed = _parse_date(value)
+    if parsed is None:
+        return None
+    if parsed.tzinfo is not None:
+        # ExifTool writes the wall-clock part of an aware value to EXIF
+        # tags unchanged, so the offset must be the source's own offset.
+        return format_utc_offset(parsed.utcoffset())
+    return offset_text_for_datetime(parsed)
+
+
+def _existing_offset_tags(meta) -> set:
+    """OffsetTime* tag names actually present in a file's metadata."""
+    names = {"OffsetTime", "OffsetTimeOriginal", "OffsetTimeDigitized"}
+    found = set()
+    if not isinstance(meta, dict):
+        return found
+    for group, content in meta.items():
+        if isinstance(content, dict):
+            for tag in content:
+                name = str(tag).split(":")[-1]
+                if name in names:
+                    found.add(name)
+        else:
+            name = str(group).split(":")[-1]
+            if name in names:
+                found.add(name)
+    return found
+
+
+def build_exiftool_args(source_tag: str, destinations, path,
+                        source_value: "str | None" = None,
+                        existing_offset_tags=None) -> list[str]:
     """Build the exiftool arguments that would apply this plan.
 
     ExifTool copy syntax is ``-DESTINATION<SOURCE``: the tag on the left
     receives the value of the tag on the right. So copying the filesystem
     timestamp into CreateDate is ``-CreateDate<FileModifyDate``.
 
+    When `source_value` and `existing_offset_tags` are given, EXIF date
+    writes also sync any already-present OffsetTime* tag to the timezone
+    offset matching that value. Without this a fixed date keeps a stale
+    camera offset, making apps that honour the offset (Google Photos, Apple
+    Photos) show shifted hours. Offset tags that were not already in the
+    file are not created: EXIF 2.31 tags on older ExifVersion data trigger
+    validator warnings and old files without offsets do not need them.
+
     Example: ["-DateTimeOriginal<FileModifyDate", "-overwrite_original",
     "C:/media/clip.mp4"]. Used by the dry-run display and the batch engine.
     """
     src = _exiftool_tag(source_tag)
     args = [f"-{dest}<{src}" for dest in destinations]
+    offset_text = _offset_for_source_value(source_value)
+    existing = set(existing_offset_tags or ())
+    if offset_text and existing:
+        extension = Path(path).suffix.lower()
+        added = set()
+        for dest in destinations:
+            off_tag = _offset_tag_for(dest, extension)
+            if off_tag and off_tag in existing and off_tag not in added:
+                args.append(f"-{off_tag}={offset_text}")
+                added.add(off_tag)
     # -overwrite_original: no _original backup files.
     # -P: preserve the file modification time, so processing never drifts
     # the very timestamp we are copying from (and repeat runs are no-ops).
@@ -326,8 +406,12 @@ class BatchProcessor:
             except OSError as error:
                 return result(FAILED, f"Backup copy failed: {error}")
 
-        args = build_exiftool_args(self.job.source_tag, destinations,
-                                   file_info.path)
+        source_value = plan.changes[0].new_value if plan.changes else None
+        args = build_exiftool_args(
+            self.job.source_tag, destinations, file_info.path,
+            source_value=source_value,
+            existing_offset_tags=_existing_offset_tags(meta),
+        )
         outcome = self.engine.execute_command(args, timeout=self.file_timeout)
         if outcome.ok:
             count = sum(1 for change in plan.changes if change.changes_value)

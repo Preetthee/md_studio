@@ -23,9 +23,11 @@ Tag mapping pinned empirically against ExifTool 13.64/13.69 on a real
   creation_time, ``ModifyDate`` -> mvhd modification_time,
   ``MediaCreateDate``/``MediaModifyDate`` -> creation/modification_time of
   every mdhd, ``TrackCreateDate``/``TrackModifyDate`` -> tkhd.
-- Stored values are seconds since 1904-01-01 carrying the wall clock as
-  given (no timezone conversion), so a value written reads back as the
-  same string — which matches how ExifTool stores and displays mdhd dates.
+- Stored values are UTC seconds since 1904-01-01. Local wall-clock dates
+  are converted to UTC on write and back to local time on read, matching
+  ExifTool's ``-api QuickTimeUTC`` behaviour (and Google Photos, which
+  interprets QuickTime dates as UTC). Without the conversion a video
+  fixed in a non-UTC timezone shows shifted hours in UTC-aware galleries.
 - ``DateTimeOriginal`` has no home in the MP4 family; this engine reports
   it as an alias of the movie creation date and writes it to mvhd
   creation_time, keeping verification self-consistent.
@@ -44,6 +46,7 @@ from pathlib import Path
 
 from core.engines import heic_exif, jpeg_exif, png_exif
 from core.engines.base import ExecResult, MetadataEngine
+from core.engines.tiff_core import OFFSET_TAGS
 
 # QuickTime epoch: seconds it sits ahead of the Unix epoch.
 _QT_EPOCH = datetime(1904, 1, 1, tzinfo=timezone.utc)
@@ -136,21 +139,26 @@ def _parse_command(args: list):
 
 
 def _qt_seconds(dt: datetime) -> int:
-    """Seconds since 1904-01-01 for a datetime, keeping its wall clock.
+    """Seconds since 1904-01-01 UTC for a local datetime.
 
-    Aware datetimes are converted to UTC first; naive datetimes are taken
-    at face value. Negative results are allowed here and rejected at pack
-    time only when the box version cannot hold them.
+    QuickTime/MP4 date fields are defined as UTC instants, so a naive
+    datetime is interpreted as local time and converted to UTC, matching
+    ExifTool's ``-api QuickTimeUTC`` behaviour and what Google Photos and
+    other UTC-aware galleries expect. Aware datetimes keep their instant.
+    Negative results are allowed here and rejected at pack time only when
+    the box version cannot hold them.
     """
-    if dt.tzinfo is not None:
-        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    if dt.tzinfo is None:
+        dt = dt.astimezone()
+    utc = dt.astimezone(timezone.utc).replace(tzinfo=None)
     naive_epoch = _QT_EPOCH.replace(tzinfo=None)
-    return int((dt - naive_epoch).total_seconds())
+    return int((utc - naive_epoch).total_seconds())
 
 
 def _format_qt(value: int) -> str:
-    """Format stored QuickTime seconds as an ExifTool-style wall-clock string."""
-    return (_QT_EPOCH + timedelta(seconds=value)).strftime(_DATE_FORMAT)
+    """Format stored QuickTime UTC seconds as a local ExifTool-style string."""
+    stored = _QT_EPOCH + timedelta(seconds=value)
+    return stored.astimezone().strftime(_DATE_FORMAT)
 
 
 def _parse_date(value: str):
@@ -317,7 +325,10 @@ class PythonEngine(MetadataEngine):
 
         errors: list = []
         for file_arg in files:
-            errors.extend(self._apply_to_file(file_arg, ops, preserve))
+            try:
+                errors.extend(self._apply_to_file(file_arg, ops, preserve))
+            except Exception as error:  # never raise into the UI/batch loop
+                errors.append(f"Error: {error} ({file_arg})")
 
         # ExifTool semantics: warnings alone still exit 0; only real
         # errors fail the run. Both travel on stderr.
@@ -352,12 +363,26 @@ class PythonEngine(MetadataEngine):
             known_tags = png_exif.DATE_TAGS
         else:
             known_tags = _TAG_MAP
+        # PNG only carries an EXIF DateTimeOriginal; its CreateDate/modify
+        # dates live in tEXt/tIME which encode no separate offset tag.
+        if jpeg or heic:
+            offset_tags = set(OFFSET_TAGS)
+        elif png:
+            offset_tags = {"OffsetTimeOriginal"}
+        else:
+            offset_tags = set()
 
         try:
             stat_before = path.stat()
             embedded = None  # lazily read once per file
             targets = []
             for dest, src, literal in ops:
+                if dest in offset_tags:
+                    if literal is None:
+                        return [f"Error: Offset tag '{dest}' needs a "
+                                f"literal value ({file_arg})"]
+                    targets.append((dest, literal.strip()))
+                    continue
                 if dest not in known_tags:
                     return [f"Error: Unknown tag '{dest}' ({file_arg})"]
                 if literal is not None:
